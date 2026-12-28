@@ -192,6 +192,13 @@
           ><svg><use href="#upload" /></svg><span id="chooseLabel">Photos, videos and files</span
           ><input type="file" id="files" multiple
         /></label>
+        <label class="drop videoPick"
+          ><svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="5" width="13" height="14" rx="3" />
+            <path d="M15 10l6-3v10l-6-3Z" /></svg
+          ><span>Choose a video</span><input type="file" id="videoFile" accept="video/*"
+        /></label>
+        <small id="pickStatus" role="status"></small>
         <button id="library" type="button" hidden>Choose from board</button>
         <small
           ><span>The first photo or video becomes the cover.</span> <span id="limitInfo"></span

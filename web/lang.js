@@ -1,5 +1,15 @@
 'use strict'
 const translations = {
+  'Choose a video': 'Выбрать видео',
+  'Waiting for the selected file…': 'Ждём выбранный файл…',
+  'No file received. On iPhone, save the video to Files, then select it with Browse.':
+    'Файл не получен. На iPhone сохрани ролик в «Файлы» и выбери его через «Обзор».',
+  'The video is empty. Save it to Files and select it again.':
+    'Видео пустое. Сохрани ролик в «Файлы» и выбери его заново.',
+  'Video ready. Select Add to board to upload.':
+    'Видео выбрано. Для отправки нажми «Добавить на доску».',
+  'The browser could not read this file. Select it from Files and try again.':
+    'Браузер не смог прочитать файл. Выбери его заново через «Файлы».',
   'Check the card details': 'Проверь данные карточки',
   'Choose at least two photos or videos': 'Выбери минимум два фото или видео',
   'Enter an HTTP or HTTPS link': 'Нужна ссылка HTTP или HTTPS',

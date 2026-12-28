@@ -594,19 +594,27 @@ $('add').onclick = () => {
 }
 $('first').onclick = () => $('files').click()
 let blobs = []
+const isVideoFile = (a) => a.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(a.name)
 function picked() {
+  $('pickStatus').textContent = ''
   blobs.forEach((s) => URL.revokeObjectURL(s))
   blobs = []
   $('picked').replaceChildren(
     ...selected.map((a, i) => {
       const row = el('div', 'pick')
-      if (media(a)) {
-        const pic = el(a.type.startsWith('image') ? 'img' : 'video', 'thumb'),
-          url = a.source ? a.url : URL.createObjectURL(a)
-        if (!a.source) blobs.push(url)
-        pic.src = url
-        pic.muted = true
-        pic.playsInline = true
+      if (isVideoFile(a)) {
+        const badge = el('span', 'videoBadge', '▶')
+        badge.setAttribute('aria-hidden', 'true')
+        row.append(badge)
+      } else if (a.type.startsWith('image/')) {
+        const pic = el('img', 'thumb')
+        if (a.source) pic.src = a.url
+        else {
+          try {
+            pic.src = URL.createObjectURL(a)
+            blobs.push(pic.src)
+          } catch {}
+        }
         row.append(pic)
       }
       row.append(el('span', '', a.name + ' · ' + size(a.size)))
@@ -639,9 +647,60 @@ function attach(list) {
     selected.push(...list)
     picked()
   }
-  $('files').value = ''
 }
-$('files').onchange = (e) => attach(e.target.files)
+// Some mobile pickers update FileList before delivering change, or only emit input.
+// Keep the original file input intact until the next tap. A selection is consumed once.
+let waitingFor = null,
+  pickerTimer,
+  pickerHint
+const handled = new WeakMap()
+function finishPicking(message = '') {
+  waitingFor = null
+  clearInterval(pickerTimer)
+  clearTimeout(pickerHint)
+  $('pickStatus').textContent = message
+}
+function receiveFiles(input) {
+  if (!input || busy || !input.files?.length || handled.get(input) === input.files) return
+  const files = Array.from(input.files)
+  handled.set(input, input.files)
+  finishPicking()
+  if (files.some((f) => isVideoFile(f) && !f.size)) {
+    $('problem').textContent = t('The video is empty. Save it to Files and select it again.')
+    return
+  }
+  attach(files)
+  if (files.some(isVideoFile) && !$('problem').textContent) {
+    if (!album) $('pickStatus').textContent = t('Video ready. Select Add to board to upload.')
+    requestAnimationFrame(() => $('submit').scrollIntoView({ block: 'nearest' }))
+  }
+}
+function missingFile() {
+  finishPicking(
+    t('No file received. On iPhone, save the video to Files, then select it with Browse.'),
+  )
+}
+for (const input of [$('files'), $('videoFile')]) {
+  input.addEventListener('click', () => {
+    finishPicking(t('Waiting for the selected file…'))
+    input.value = ''
+    handled.delete(input)
+    waitingFor = input
+    pickerTimer = setInterval(() => receiveFiles(input), 500)
+    pickerHint = setTimeout(() => {
+      clearInterval(pickerTimer)
+      receiveFiles(input)
+      if (waitingFor === input) missingFile()
+    }, 15000)
+  })
+  input.addEventListener('input', () => receiveFiles(input))
+  input.addEventListener('change', () => receiveFiles(input))
+  input.addEventListener('cancel', () => {
+    receiveFiles(input)
+    if (waitingFor === input) missingFile()
+  })
+}
+$('editor').addEventListener('close', () => finishPicking())
 const enabled = () =>
   !$('libraryBox').open &&
   !$('product').open &&
@@ -674,7 +733,7 @@ $('editor').oncancel = (e) => {
 $('post').onsubmit = (e) => {
   e.preventDefault()
   if (busy) return
-  if (album && (selected.length < 2 || selected.some((a) => !media(a)))) {
+  if (album && (selected.length < 2 || selected.some((a) => !media(a) && !isVideoFile(a)))) {
     $('problem').textContent = t('Choose at least two supported photos or videos')
     return
   }
@@ -705,6 +764,7 @@ $('post').onsubmit = (e) => {
     $('problem').textContent = limitLabel()
     return
   }
+  finishPicking()
   const xhr = new XMLHttpRequest()
   busy = true
   $('problem').textContent = ''
@@ -741,7 +801,15 @@ $('post').onsubmit = (e) => {
     editAlbum(false)
     await reload(true)
   }
-  xhr.send(body)
+  try {
+    xhr.send(body)
+  } catch {
+    busy = false
+    disable(false)
+    $('problem').textContent = t(
+      'The browser could not read this file. Select it from Files and try again.',
+    )
+  }
 }
 $('library').onclick = () => {
   const chosen = new Map()

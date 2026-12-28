@@ -51,6 +51,7 @@ To restore the default, copy your backup back to `web/art.png` and refresh the p
 ## Share something
 
 - **Add a card.** Click **Add**, select files and optionally add a title, description and link. You can also drop files or paste a screenshot. The first photo or video is the cover. Use ↑ to change the order.
+- **Send a video from a phone.** Tap **Add → Choose a video**. Once the name and size appear, tap **Add to board** and keep the tab open. If the iPhone photo library returns no file, save the clip to Files first and select it through **Photos, videos and files**.
 - **Edit a card.** Open a card and select the pencil next to the close button. Change the title or description and choose **Save**. Everyone on the board sees the update. File names, contents and links stay the same.
 - **Create an album.** Choose **Media → Create album**, then select at least two photos or videos. Choosing existing media makes independent copies and uses additional disk space.
 - **Preview and download.** Open a card, select an image and double-click or double-tap it for full screen. Swipe or use the arrow keys to browse. Choose **Download** for the original bytes. Video playback depends on browser codec support.
