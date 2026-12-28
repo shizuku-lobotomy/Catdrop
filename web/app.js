@@ -29,9 +29,10 @@ let all = [],
   idx = 0,
   signature = null,
   busy = false
-async function api(url, post = false, headers = {}) {
+async function api(url, post = false, headers = {}, body) {
   const r = await fetch(url, {
     method: post ? 'POST' : 'GET',
+    body,
     headers: { 'X-Board': '1', ...headers },
   })
   if (r.status === 401 && url != '/login') {
@@ -282,6 +283,52 @@ $('product').onclose = () => {
   $('downloads').replaceChildren()
   product = null
 }
+$('editCard').onclick = () => {
+  $('shot').querySelector('video')?.pause()
+  $('cardName').value = product.title
+  $('cardDesc').value = product.desc
+  $('editProblem').textContent = ''
+  $('editDetails').showModal()
+  $('cardName').select()
+}
+$('cancelEdit').onclick = () => $('editDetails').close()
+$('editDetails').oncancel = (e) => {
+  if ($('saveEdit').disabled) e.preventDefault()
+}
+$('detailsForm').onsubmit = async (e) => {
+  e.preventDefault()
+  const c = product,
+    title = $('cardName').value.trim(),
+    desc = $('cardDesc').value.trim()
+  if (!c || $('saveEdit').disabled) return
+  if (!title) {
+    $('editProblem').textContent = t('Enter a title')
+    $('cardName').focus()
+    return
+  }
+  const controls = $('editDetails').querySelectorAll('button, input, textarea')
+  controls.forEach((element) => (element.disabled = true))
+  $('editProblem').textContent = ''
+  try {
+    const saved = await api(
+      '/edit/' + c.id,
+      true,
+      { 'Content-Type': 'application/json' },
+      JSON.stringify({ title, desc, revision: c.revision }),
+    )
+    Object.assign(c, saved)
+    const listed = all.find((item) => item.id === c.id)
+    if (listed) Object.assign(listed, saved)
+    $('productTitle').textContent = c.title
+    $('productDescription').textContent = c.desc
+    $('editDetails').close()
+    draw()
+  } catch (error) {
+    $('editProblem').textContent = error.message
+  } finally {
+    controls.forEach((element) => (element.disabled = false))
+  }
+}
 let enteredFullscreen = false,
   lastTap = null,
   tapTimer = 0
@@ -473,7 +520,12 @@ $('viewer').onclose = () => {
   wide(false)
 }
 document.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'VIDEO' || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+  if (
+    $('editDetails').open ||
+    e.target.tagName === 'VIDEO' ||
+    !['ArrowLeft', 'ArrowRight'].includes(e.key)
+  )
+    return
   const delta = e.key === 'ArrowRight' ? 1 : -1
   if ($('viewer').open) {
     e.preventDefault()

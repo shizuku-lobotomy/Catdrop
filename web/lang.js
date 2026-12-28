@@ -65,6 +65,11 @@ const translations = {
   'List view': 'Показать списком',
   'New album': 'Новый альбом',
   'New card': 'Новая карточка',
+  'Edit card': 'Изменить карточку',
+  'Enter a title': 'Введите название',
+  'This card has changed. Refresh the board and reopen it.':
+    'Карточка изменилась. Обновите доску и откройте карточку заново.',
+  Save: 'Сохранить',
   'Choose photos and videos': 'Выбрать фото и видео',
   'Photos, videos and files': 'Фото, видео и файлы',
   'Create album': 'Создать альбом',

@@ -264,7 +264,20 @@ async function make(base, addr, mask, port = 8787) {
   }
   let direct = new Map(),
     sending = 0
+  const labels = new Map()
   for (const d of await f.readdir(board, { withFileTypes: true })) {
+    if (d.isFile() && /^f[a-f0-9]{64}\.json$/.test(d.name)) {
+      try {
+        const p = join(board, d.name)
+        await regular(p)
+        const { title, desc, revision } = JSON.parse(await f.readFile(p, 'utf8'))
+        check(typeof title === 'string' && typeof desc === 'string' && typeof revision === 'string')
+        labels.set(d.name.slice(0, -5), { title, desc, revision })
+      } catch {
+        console.warn('Skipped file label', d.name)
+      }
+      continue
+    }
     if (!d.isDirectory() || !/^[a-f0-9]{32}$/.test(d.name)) continue
     try {
       const dir = join(board, d.name),
@@ -305,6 +318,7 @@ async function make(base, addr, mask, port = 8787) {
         link: '',
         date: s.mtimeMs,
         files: [file(d.name, s.size)],
+        ...labels.get(key),
       }
       local.push(c)
       fresh.set(key, { p, c, ino: s.ino })
@@ -336,6 +350,78 @@ async function make(base, addr, mask, port = 8787) {
     return { a, path: entry ? entry.p : join(board, k, slot + '.bin') }
   }
   const editing = new Set()
+  async function checkFile(entry) {
+    const s = await regular(entry.p)
+    check(
+      s.ino === entry.ino && s.mtimeMs === entry.c.date && s.size === entry.c.files[0].size,
+      409,
+      'The file has changed',
+    )
+  }
+  async function edit(k, req) {
+    const size = Number(req.headers['content-length'])
+    check(Number.isSafeInteger(size) && size > 0 && size <= 32768)
+    const chunks = []
+    let received = 0
+    for await (const chunk of req) {
+      received += chunk.length
+      check(received <= size)
+      chunks.push(chunk)
+    }
+    check(received === size)
+    let data
+    try {
+      data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    } catch {
+      check(false)
+    }
+    check(typeof data?.title === 'string' && typeof data.desc === 'string')
+    const entry = direct.get(k),
+      c = entry?.c || cards.get(k)
+    check(c, 404, 'This card has already been deleted')
+    const title = data.title.trim(),
+      desc = data.desc.trim()
+    check(title && (title.length <= 120 || title === c.title) && desc.length <= 4000)
+    check(
+      data.revision === c.revision,
+      409,
+      'This card has changed. Refresh the board and reopen it.',
+    )
+    check(!editing.has(k), 409, 'This card is being updated')
+    editing.add(k)
+    try {
+      const details = { title, desc, revision: id() }
+      const dir = entry ? board : join(board, k)
+      check((await f.lstat(dir)).isDirectory(), 403)
+      const path = join(dir, entry ? k + '.json' : 'card.json')
+      let record = details
+      if (entry) {
+        await checkFile(entry)
+      } else {
+        // The on-disk manifest retains the original slot of each attachment, even after removal.
+        await regular(path)
+        const original = JSON.parse(await f.readFile(path, 'utf8'))
+        check(original.id === k && original.revision === c.revision, 409, 'Refresh this card')
+        record = { ...original, ...details }
+      }
+      const temp = join(dir, '.' + id() + '.tmp')
+      await f.writeFile(temp, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
+      try {
+        await f.rename(temp, path)
+      } catch (e) {
+        await f.unlink(temp).catch(() => {})
+        throw e
+      }
+      if (entry) {
+        labels.set(k, details)
+        const current = direct.get(k)
+        if (current) Object.assign(current.c, details)
+      } else Object.assign(c, details)
+      return details
+    } finally {
+      editing.delete(k)
+    }
+  }
   async function remove(k, part) {
     const entry = direct.get(k),
       c = entry?.c || cards.get(k)
@@ -351,16 +437,14 @@ async function make(base, addr, mask, port = 8787) {
         cards.delete(k)
       } else if (entry) {
         check(part === 'all')
-        const s = await regular(entry.p)
-        check(
-          s.ino === entry.ino && s.mtimeMs === c.date && s.size === c.files[0].size,
-          409,
-          'The file has changed',
-        )
+        await checkFile(entry)
         const dest = join(trash, 'file-' + id())
         await f.mkdir(dest)
-        await f.rename(entry.p, join(dest, c.title))
+        await f.rename(entry.p, join(dest, c.files[0].name))
         direct.delete(k)
+        if (labels.delete(k)) {
+          await f.rename(join(board, k + '.json'), dest + '.json').catch(() => {})
+        }
       } else {
         const slot = Number(part),
           a = slotOf(c, slot)
@@ -443,6 +527,8 @@ async function make(base, addr, mask, port = 8787) {
         return send(require('./qr.cjs')(origin + '/'), 'image/svg+xml')
       check(auth, 401, 'Enter the code shown on the host computer')
       if (get && url === '/cards') return send(await list())
+      const update = /^\/edit\/([a-f0-9]+)$/.exec(url)
+      if (!get && update) return send(await edit(update[1], req))
       const deletion = /^\/remove\/([a-f0-9]+)\/(all|\d+)$/.exec(url)
       if (!get && deletion) {
         await remove(deletion[1], deletion[2])

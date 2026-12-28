@@ -3,7 +3,7 @@
 }
 [hidden],
 .symbols,
-:empty:is(#feed, #picked, #problem, #why) {
+:empty:is(#feed, #picked, #problem, #why, #editProblem) {
   display: none !important;
 }
 :root {
@@ -531,8 +531,17 @@ label {
 form {
   gap: 13px;
 }
-#post {
+#post,
+#detailsForm {
   margin-top: 17px;
+}
+.editActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+#detailsTitle {
+  padding-right: 38px;
 }
 label {
   font-size: 14px;
@@ -704,6 +713,7 @@ textarea {
   padding-left: 0.24em;
 }
 #problem,
+#editProblem,
 #why {
   color: #ffb6a8;
 }
@@ -1020,14 +1030,18 @@ article:hover .cover img {
 #product.plain {
   width: min(550px, 94vw);
 }
-#product .close {
+#product :is(.close, #editCard) {
+  position: absolute;
   z-index: 3;
   top: 12px;
   right: 12px;
   background: #282828cf;
   border: 1px solid #fff2;
 }
-#product .close:hover {
+#product #editCard {
+  right: 62px;
+}
+#product :is(.close, #editCard):hover {
   background: #444;
 }
 .productGrid {
@@ -1134,7 +1148,8 @@ article:hover .cover img {
   scrollbar-width: thin;
 }
 #productFormat {
-  padding-right: 34px;
+  padding-right: 86px;
+  overflow-wrap: anywhere;
 }
 #productTitle {
   font-size: clamp(23px, 2.1vw, 32px);
@@ -1293,6 +1308,9 @@ article:hover .cover img {
   }
   .plain #information {
     padding-top: 35px;
+  }
+  #product:not(.plain) #productFormat {
+    padding-right: 0;
   }
   #productDescription {
     margin-top: 12px;
