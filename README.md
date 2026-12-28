@@ -16,7 +16,7 @@ The same sample wallpaper appears on the desktop board and in the phone's downlo
 
 ## Quick start
 
-1. Select **Code → Download ZIP** on GitHub. Extract the entire folder to a writable drive with enough free space for your uploads.
+1. On GitHub, open **Releases → Latest** and download **Catdrop-v1.0.0.zip** under **Assets**. Extract the entire folder to a writable drive with enough free space for your uploads. For the latest source code, use **Code → Download ZIP**.
 2. Start Catdrop using the instructions below. Keep the terminal open while sharing.
 3. If prompted, select the network adapter connected to your home router. Avoid VPN and guest networks. Catdrop automatically uses Ethernet when it finds a single suitable address on that interface.
 4. Open the address printed in the terminal. The host computer signs in automatically.
@@ -71,7 +71,7 @@ Save the file, restart Catdrop and refresh the browser tabs. The editor and serv
 
 ## Privacy and access
 
-Use Catdrop only on a trusted network. Traffic uses unencrypted HTTP. Everyone who signs in can read, download, add and remove shared content. Do not expose the port to the internet. External links open only when selected.
+Use Catdrop only on a trusted network. Traffic uses unencrypted HTTP. Everyone who signs in can read, download, add and remove shared content, and edit card titles and descriptions. Do not expose the port to the internet. External links open only when selected.
 
 Restarting changes the sign-in code. A phone browser stays signed in for up to 90 days using a cookie. Signing out revokes its key. To revoke access for other devices, open the QR dialog on the host and select **Forget connected devices**.
 
