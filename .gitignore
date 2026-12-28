@@ -1,0 +1,8 @@
+Files/
+Board/
+*.log
+.env
+node_modules/
+.catdrop-stop
+Trash/
+.trusted-devices.json*

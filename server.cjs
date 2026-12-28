@@ -1,0 +1,564 @@
+'use strict'
+const fs = require('node:fs'),
+  f = fs.promises,
+  os = require('node:os'),
+  http = require('node:http')
+const { join, extname } = require('node:path'),
+  { randomBytes, randomInt, createHash } = require('node:crypto')
+const id = () => randomBytes(16).toString('hex')
+const priv = (a) =>
+  require('node:net').isIPv4(a) && /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a)
+const num = (ip) => ip.split('.').reduce((n, i) => n * 256 + Number(i), 0)
+const same = (ip, a, mask) => priv(ip) && priv(a) && ((num(ip) ^ num(a)) & num(mask)) === 0
+function check(ok, status = 400, message = 'Проверь данные карточки') {
+  if (!ok) throw Object.assign(Error(message), { status })
+}
+const types = new Map(
+  Object.entries({
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.avif': 'image/avif',
+    '.mp4': 'video/mp4',
+    '.m4v': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
+  }),
+)
+const file = (name, size) => ({
+  name,
+  size,
+  type: types.get(extname(name).toLowerCase()) || 'application/octet-stream',
+})
+async function regular(p) {
+  const x = await f.lstat(p)
+  check(x.isFile() && x.nlink === 1, 404)
+  return x
+}
+async function folder(p) {
+  await f.mkdir(p, { recursive: true })
+  check((await f.lstat(p)).isDirectory(), 403)
+}
+async function upload(req, root, resolveMedia) {
+  const size = Number(req.headers['content-length']),
+    n = Number(req.headers['x-meta-length'])
+  check(
+    Number.isSafeInteger(size) &&
+      Number.isInteger(n) &&
+      n > 0 &&
+      n <= 65536 &&
+      n <= size &&
+      size - n <= 64 * 1024 ** 3,
+    413,
+    'До 64 ГБ на карточку',
+  )
+  const key = id(),
+    tmp = join(root, '.tmp-' + key),
+    head = Buffer.alloc(n)
+  await f.mkdir(tmp)
+  let used = 0,
+    c,
+    out,
+    i = 0,
+    pos = 0
+  const copies = new Map()
+  try {
+    for await (const buf of req) {
+      let off = 0
+      if (used < n) {
+        off = buf.copy(head, used, 0, Math.min(n - used, buf.length))
+        used += off
+        if (used < n) continue
+        let m
+        try {
+          m = JSON.parse(head.toString())
+        } catch {
+          check(false)
+        }
+        check(m && Array.isArray(m.files) && m.files.length <= 60)
+        const files = m.files.map((a, index) => {
+          if (a?.source && m.album === true) {
+            const source = resolveMedia(a.source)
+            copies.set(index, source.path)
+            return file(source.a.name, source.a.size)
+          }
+          check(
+            a &&
+              typeof a.name === 'string' &&
+              a.name.length &&
+              a.name.length <= 255 &&
+              !/[\x00-\x1f\\/]/.test(a.name) &&
+              Number.isSafeInteger(a.size) &&
+              a.size >= 0 &&
+              a.size <= size,
+          )
+          return file(a.name, a.size)
+        })
+        check(files.reduce((s, a, j) => s + (copies.has(j) ? 0 : a.size), n) === size)
+        check(files.reduce((s, a) => s + a.size, 0) <= 64 * 1024 ** 3, 413, 'До 64 ГБ на карточку')
+        if (m.album === true)
+          check(
+            files.length >= 2 && files.every((a) => /^(image|video)\//.test(a.type)),
+            400,
+            'Выбери минимум два фото или видео',
+          )
+        let link = ''
+        if (m.link) {
+          let u
+          try {
+            u = new URL(m.link)
+          } catch {
+            check(false)
+          }
+          check(
+            ['https:', 'http:'].includes(u.protocol) &&
+              !u.username &&
+              !u.password &&
+              u.href.length <= 3000,
+            400,
+            'Нужна ссылка HTTP или HTTPS',
+          )
+          link = u.href
+        }
+        const title = String(m.title || '')
+            .trim()
+            .slice(0, 120),
+          desc = String(m.desc || '')
+            .trim()
+            .slice(0, 4000)
+        check(title || desc || link || files.length, 400, 'Добавь текст, ссылку или файл')
+        c = {
+          id: key,
+          title:
+            title ||
+            files.find((a) => a.type.startsWith('application'))?.name ||
+            (link ? new URL(link).hostname : files[0]?.name) ||
+            'Заметка',
+          desc,
+          link,
+          files,
+          date: Date.now(),
+        }
+        if (m.album === true) {
+          c.album = true
+          c.title = title || 'Фотоальбом'
+        }
+      }
+      while (i < c.files.length && (off < buf.length || !c.files[i].size || copies.has(i))) {
+        if (copies.has(i)) {
+          const src = copies.get(i),
+            dest = join(tmp, i + '.bin')
+          check((await regular(src)).size === c.files[i].size, 409, 'Файл изменился')
+          await f.copyFile(src, dest, fs.constants.COPYFILE_EXCL)
+          check((await regular(dest)).size === c.files[i].size, 409, 'Файл изменился')
+          i++
+          continue
+        }
+        if (!out) out = await f.open(join(tmp, i + '.bin'), 'wx')
+        const take = Math.min(buf.length - off, c.files[i].size - pos)
+        if (take) {
+          const { bytesWritten: b } = await out.write(buf, off, take)
+          check(b > 0)
+          off += b
+          pos += b
+        }
+        if (pos === c.files[i].size) {
+          await out.close()
+          out = null
+          i++
+          pos = 0
+        }
+      }
+    }
+    check(c && i === c.files.length)
+    await f.writeFile(join(tmp, 'card.json'), JSON.stringify(c))
+    await f.rename(tmp, join(root, key))
+    return c
+  } catch (e) {
+    if (out) await out.close().catch(() => {})
+    await f.rm(tmp, { recursive: true, force: true })
+    throw e
+  }
+}
+async function download(req, res, p, a, save) {
+  const { size } = await regular(p)
+  let start = 0,
+    end = size - 1
+  if (req.headers.range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range)
+    if (m && m[1]) {
+      start = +m[1]
+      if (m[2]) end = Math.min(end, +m[2])
+    } else if (m && m[2]) start = Math.max(0, size - Number(m[2]))
+    else start = size
+    if (start > end) {
+      res.writeHead(416, { 'Content-Range': 'bytes */' + size })
+      return res.end()
+    }
+    res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + size)
+    res.statusCode = 206
+  }
+  res.setHeader('Accept-Ranges', 'bytes')
+  res.setHeader('Content-Length', end - start + 1)
+  res.setHeader('Content-Type', save ? 'application/octet-stream' : a.type)
+  res.setHeader(
+    'Content-Disposition',
+    (save ? 'attachment' : 'inline') +
+      "; filename*=UTF-8''" +
+      encodeURIComponent(a.name).replace(/'/g, '%27'),
+  )
+  if (!size || req.method === 'HEAD') return res.end()
+  const stream = fs.createReadStream(p, { start, end })
+  stream.on('error', () => res.destroy())
+  res.on('close', () => stream.destroy())
+  stream.pipe(res)
+}
+async function make(base, addr, mask, port = 8787) {
+  const board = join(base, 'Board'),
+    loose = join(base, 'Files'),
+    trash = join(base, 'Trash')
+  await folder(board)
+  await folder(loose)
+  const pin = String(randomInt(100000, 1000000)),
+    host = addr + ':' + port,
+    origin = 'http://' + host
+  const attempts = new Map(),
+    session = new Map(),
+    cards = new Map()
+  const trustFile = join(base, '.trusted-devices.json'),
+    trusted = new Map()
+  const lifetime = 90 * 86400
+  const digest = (s) => createHash('sha256').update(s).digest('hex')
+  try {
+    await regular(trustFile)
+    for (const [hash, until] of JSON.parse(await f.readFile(trustFile, 'utf8'))) {
+      if (Number.isSafeInteger(until) && until > Date.now()) trusted.set(hash, until)
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT')
+      console.warn('Список устройств недоступен. Потребуется повторный вход.')
+  }
+  function persist() {
+    for (const [hash, until] of trusted) if (until <= Date.now()) trusted.delete(hash)
+    const tmp = trustFile + '.' + id()
+    fs.writeFileSync(tmp, JSON.stringify([...trusted]), { flag: 'wx', mode: 0o600 })
+    fs.renameSync(tmp, trustFile)
+  }
+  let direct = new Map(),
+    sending = 0
+  for (const d of await f.readdir(board, { withFileTypes: true })) {
+    if (!d.isDirectory() || !/^[a-f0-9]{32}$/.test(d.name)) continue
+    try {
+      const dir = join(board, d.name),
+        p = join(dir, 'card.json')
+      await regular(p)
+      const c = JSON.parse(await f.readFile(p, 'utf8')),
+        present = new Set(await f.readdir(dir))
+      c.files = c.files
+        .map((a, slot) => ({ ...a, slot }))
+        .filter((a) => present.has(a.slot + '.bin'))
+      if (c.id === d.name) cards.set(c.id, c)
+    } catch {
+      console.warn('Пропущена запись', d.name)
+    }
+  }
+  async function list() {
+    const local = [],
+      fresh = new Map()
+    for (const d of await f.readdir(loose, { withFileTypes: true })) {
+      if (!d.isFile() || d.name.startsWith('.') || /^(desktop\.ini|thumbs\.db)$/i.test(d.name))
+        continue
+      const p = join(loose, d.name)
+      let s
+      try {
+        s = await regular(p)
+      } catch {
+        continue
+      }
+      const key =
+        'f' +
+        createHash('sha256')
+          .update(JSON.stringify([d.name, s.size, s.mtimeMs, s.ino]))
+          .digest('hex')
+      const c = {
+        id: key,
+        title: d.name,
+        desc: '',
+        link: '',
+        date: s.mtimeMs,
+        files: [file(d.name, s.size)],
+      }
+      local.push(c)
+      fresh.set(key, { p, c, ino: s.ino })
+    }
+    direct = fresh
+    return [...cards.values(), ...local].sort((a, b) => b.date - a.date)
+  }
+  const web = new Map([
+    ['/', ['index.html', 'text/html; charset=utf-8']],
+    ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+    ['/style.css', ['style.css', 'text/css']],
+    ['/cat.svg', ['cat.svg', 'image/svg+xml']],
+    ['/empty.svg', ['empty.svg', 'image/svg+xml']],
+    ['/art.png', ['art.png', 'image/png']],
+  ])
+  for (const name of ['favicon.ico', 'favicon.png', 'icon192.png', 'apple-touch-icon.png'])
+    web.set('/' + name, [name, name.endsWith('.ico') ? 'image/x-icon' : 'image/png'])
+  const slotOf = (c, slot) => c.files.find((a, j) => (a.slot ?? j) === slot)
+  function resolveMedia({ id: k, slot }) {
+    const entry = direct.get(k),
+      c = entry?.c || cards.get(k),
+      a = c && slotOf(c, slot)
+    check(
+      Number.isSafeInteger(slot) && a && /^(image|video)\//.test(a.type),
+      404,
+      'Обнови список фотографий',
+    )
+    return { a, path: entry ? entry.p : join(board, k, slot + '.bin') }
+  }
+  const editing = new Set()
+  async function remove(k, part) {
+    const entry = direct.get(k),
+      c = entry?.c || cards.get(k)
+    check(c, 404, 'Карточка уже удалена')
+    check(!editing.has(k), 409, 'Карточка уже изменяется')
+    editing.add(k)
+    try {
+      await folder(trash)
+      const dir = entry ? loose : join(board, k)
+      check((await f.lstat(dir)).isDirectory(), 403)
+      if (part === 'all' && !entry) {
+        await f.rename(dir, join(trash, k))
+        cards.delete(k)
+      } else if (entry) {
+        check(part === 'all')
+        const s = await regular(entry.p)
+        check(
+          s.ino === entry.ino && s.mtimeMs === c.date && s.size === c.files[0].size,
+          409,
+          'Файл изменился',
+        )
+        const dest = join(trash, 'file-' + id())
+        await f.mkdir(dest)
+        await f.rename(entry.p, join(dest, c.title))
+        direct.delete(k)
+      } else {
+        const slot = Number(part),
+          a = slotOf(c, slot)
+        check(a && c.files.length > 1, 409, 'Обнови карточку')
+        const src = join(dir, slot + '.bin'),
+          dest = join(trash, 'item-' + k + '-' + slot)
+        await regular(src)
+        await f.mkdir(dest, { recursive: true })
+        check((await f.lstat(dest)).isDirectory(), 403)
+        await f.rename(src, join(dest, slot + '.bin'))
+        c.files = c.files
+          .map((v, j) => ({ ...v, slot: v.slot ?? j }))
+          .filter((v) => v.slot !== slot)
+      }
+    } finally {
+      editing.delete(k)
+    }
+  }
+  async function handle(req, res) {
+    const ip = req.socket.remoteAddress,
+      local = ip === addr
+    function send(data, type = 'application/json; charset=utf-8', code = 200) {
+      res.writeHead(code, { 'Content-Type': type })
+      res.end(Buffer.isBuffer(data) || typeof data === 'string' ? data : JSON.stringify(data))
+    }
+    try {
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('Referrer-Policy', 'no-referrer')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+      )
+      check(
+        (local || same(ip, addr, mask)) && req.headers.host === host,
+        403,
+        'Только домашняя сеть',
+      )
+      const get = ['GET', 'HEAD'].includes(req.method),
+        url = req.url.split('?')[0]
+      check(
+        get ||
+          (req.method === 'POST' &&
+            req.headers.origin === origin &&
+            req.headers['x-board'] === '1'),
+        403,
+        'Запрос отклонён',
+      )
+      if (get && web.has(url)) {
+        const [name, type] = web.get(url)
+        if (url.includes('favicon') || url.includes('touch-icon') || url === '/icon192.png')
+          res.setHeader('Cache-Control', 'private, max-age=86400')
+        return send(await f.readFile(join(__dirname, 'web', name)), type)
+      }
+      if (url === '/login' && !get) {
+        const t = Date.now(),
+          a = (attempts.get(ip) || []).filter((n) => n > t - 60000)
+        check(a.length < 6, 429, 'Подожди минуту перед следующей попыткой')
+        if (req.headers['x-pin'] !== pin) {
+          attempts.set(ip, [...a, t])
+          check(false, 401, 'Неверный код')
+        }
+        attempts.delete(ip)
+        const token = id(),
+          remember = !local && req.headers['x-remember'] === '1'
+        if (remember) {
+          trusted.set(digest(token), Date.now() + lifetime * 1000)
+          persist()
+        } else session.set(token, ip)
+        res.setHeader(
+          'Set-Cookie',
+          'board=' +
+            token +
+            '; HttpOnly; SameSite=Strict; Path=/' +
+            (remember ? '; Max-Age=' + lifetime : ''),
+        )
+        return send({ ok: true })
+      }
+      const key = (req.headers.cookie || '').match(/(?:^|; *)board=([a-f0-9]{32})(?:;|$)/)?.[1]
+      const auth = session.get(key) === ip || !!(key && trusted.get(digest(key)) > Date.now())
+      if (get && url === '/info') return send({ auth, local, origin, pin: local ? pin : undefined })
+      if (local && get && url === '/qr')
+        return send(require('./qr.cjs')(origin + '/'), 'image/svg+xml')
+      check(auth, 401, 'Введи код с компьютера')
+      if (get && url === '/cards') return send(await list())
+      const deletion = /^\/remove\/([a-f0-9]+)\/(all|\d+)$/.exec(url)
+      if (!get && deletion) {
+        await remove(deletion[1], deletion[2])
+        return send({ ok: true })
+      }
+      if (!get && url === '/logout') {
+        session.delete(key)
+        if (trusted.delete(digest(key))) persist()
+        res.setHeader('Set-Cookie', 'board=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+        return send({ ok: true })
+      }
+      if (local && !get && url === '/forget') {
+        trusted.clear()
+        persist()
+        for (const [token, peer] of session) if (peer !== addr) session.delete(token)
+        return send({ ok: true })
+      }
+      if (!get && url === '/add') {
+        check(sending < 4, 429, 'Загружаются другие файлы')
+        sending++
+        try {
+          const c = await upload(req, board, resolveMedia)
+          cards.set(c.id, c)
+          return send({ id: c.id })
+        } finally {
+          sending--
+        }
+      }
+      const m = /^\/(view|save)\/([a-f0-9]+)\/(\d+)$/.exec(url)
+      if (get && m) {
+        let [, action, k, i] = m,
+          entry = direct.get(k),
+          card = entry?.c || cards.get(k),
+          a = card && slotOf(card, Number(i))
+        check(a, 404, 'Нет вложения')
+        const dir = entry ? loose : join(board, k)
+        check((await f.lstat(dir)).isDirectory(), 403)
+        return await download(
+          req,
+          res,
+          entry ? entry.p : join(dir, i + '.bin'),
+          a,
+          action === 'save' || a.type.startsWith('application'),
+        )
+      }
+      check(false, 404, 'Не найдено')
+    } catch (e) {
+      if (res.headersSent) return res.destroy()
+      send(
+        { error: e.status ? e.message : 'Проверь место на диске и доступ к папкам' },
+        undefined,
+        e.status || 500,
+      )
+    }
+  }
+  const server = http.createServer({ requestTimeout: 0 }, handle)
+  server.setTimeout(120000)
+  server.maxConnections = 80
+  return { server, pin, origin, handle }
+}
+async function main() {
+  const stopFile = join(__dirname, '.catdrop-stop')
+  if (process.argv.includes('--stop')) {
+    await f.writeFile(stopFile, 'stop', { flag: 'wx' }).catch((e) => {
+      if (e.code !== 'EEXIST') throw e
+    })
+    return
+  }
+  const nets = Object.entries(os.networkInterfaces()).flatMap(([name, items]) =>
+    items
+      .filter((n) => !n.internal && priv(n.address) && n.cidr && Number(n.cidr.split('/')[1]) >= 8)
+      .map((n) => ({ ...n, name })),
+  )
+  check(nets.length, 400, 'Нет локального IPv4. Проверь подключение к роутеру.')
+  const wired = nets.filter((n) => n.name === 'Ethernet')
+  let net = wired.length === 1 ? wired[0] : null
+  if (!net) {
+    check(!process.argv.includes('--ethernet'), 400, 'Не найден единственный адрес Ethernet')
+    nets.forEach((v, i) => console.log(i + 1, v.name, v.address))
+    const rl = require('node:readline/promises').createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    })
+    try {
+      net =
+        nets[Number(await rl.question('Выбери номер домашнего Ethernet или Wi-Fi (не VPN) > ')) - 1]
+    } finally {
+      rl.close()
+    }
+  }
+  check(net, 400, 'Нет такой сети')
+  const { server, pin, origin } = await make(__dirname, net.address, net.netmask)
+  server.on('error', (e) => {
+    console.error(
+      e.code === 'EADDRINUSE' ? 'Порт 8787 уже занят. Закрой предыдущий запуск.' : e.message,
+    )
+    process.exitCode = 1
+  })
+  server.listen(8787, net.address, () => {
+    const clearStop = () => {
+      try {
+        fs.unlinkSync(stopFile)
+      } catch (e) {
+        if (e.code !== 'ENOENT') console.warn(e.message)
+      }
+    }
+    clearStop()
+    const timer = setInterval(() => {
+      if (!fs.existsSync(stopFile)) return
+      clearInterval(timer)
+      clearStop()
+      server.close()
+    }, 1000)
+    timer.unref()
+    console.log(
+      '\n  Catdrop   •   Домашняя доска\n\n  Адрес  ' +
+        origin +
+        '\n  Код    ' +
+        pin +
+        '\n\n  Только для доверенной сети. HTTP без шифрования.\n  Остановить — Ctrl+C или закрыть это окно.\n',
+    )
+    if (process.platform === 'win32' && !process.argv.includes('--quiet'))
+      require('node:child_process')
+        .spawn('explorer.exe', [origin], { stdio: 'ignore' })
+        .on('error', () => console.log('Открой адрес вручную.'))
+  })
+}
+if (require.main === module)
+  main().catch((e) => {
+    console.error(e.message)
+    process.exitCode = 1
+  })
+module.exports = { make, same }

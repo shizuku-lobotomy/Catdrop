@@ -1,0 +1,183 @@
+const test = require('node:test'),
+  assert = require('node:assert/strict'),
+  { make, same } = require('./server.cjs')
+const fs = require('node:fs/promises'),
+  os = require('node:os'),
+  path = require('node:path'),
+  vm = require('node:vm')
+const { Readable, Writable } = require('node:stream'),
+  { once } = require('node:events')
+const { randomBytes } = require('node:crypto')
+test('Домашняя доска и клиентская галерея', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'catdrop-test-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  // Synthetic addresses for in-memory requests only.
+  const ip = '172.24.71.22',
+    peer = '172.24.71.24',
+    mask = '255.255.255.0'
+  assert(same(peer, ip, mask))
+  assert(!same('172.24.72.1', ip, mask))
+  let app = await make(root, ip, mask),
+    cookie = ''
+  async function req(url, extra = {}, body, from = peer) {
+    const blocks = []
+    if (body) for (let i = 0; i < body.length; i += 8317) blocks.push(body.subarray(i, i + 8317))
+    const q = Readable.from(blocks)
+    Object.assign(q, {
+      url,
+      socket: { remoteAddress: from },
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        host: ip + ':8787',
+        origin: app.origin,
+        'x-board': '1',
+        cookie,
+        'content-length': body?.length,
+        ...extra,
+      },
+    })
+    const chunks = [],
+      headers = {}
+    const r = new Writable({
+      write(chunk, enc, cb) {
+        chunks.push(chunk)
+        cb()
+      },
+    })
+    r.setHeader = (k, v) => (headers[k] = v)
+    r.writeHead = (n, h) => {
+      r.statusCode = n
+      Object.assign(headers, h)
+    }
+    const done = once(r, 'finish')
+    await app.handle(q, r)
+    await done
+    const buf = Buffer.concat(chunks)
+    return { code: r.statusCode || 200, headers, buf, json: () => JSON.parse(buf) }
+  }
+  async function login() {
+    let r = await req('/login', { 'x-pin': app.pin }, Buffer.alloc(0))
+    assert.equal(r.code, 200)
+    cookie = r.headers['Set-Cookie'].split(';')[0]
+  }
+  assert.equal((await req('/cards')).code, 401)
+  assert.equal((await req('/info')).json().pin, undefined)
+  assert.equal((await req('/info', {}, undefined, '203.0.113.8')).code, 403)
+  assert.equal((await req('/login', { 'x-pin': '000000' }, Buffer.alloc(0))).code, 401)
+  assert.equal((await req('/login', { origin: 'https://example.com' }, Buffer.alloc(0))).code, 403)
+  assert.match((await req('/qr', {}, undefined, ip)).buf.toString(), /<svg/)
+  await login()
+  // Check declared attachment sizes without allocating a multi-gigabyte file.
+  // At the limit an empty stream reaches the incomplete body check (400).
+  const declared = (bytes) =>
+    req('/add', { 'x-meta-length': '100', 'content-length': String(bytes + 100) }, Buffer.alloc(0))
+  assert.equal((await declared(64 * 1024 ** 3)).code, 400)
+  assert.equal((await declared(64 * 1024 ** 3 + 1)).code, 413)
+  const art = (await req('/art.png')).buf
+  const payload = [randomBytes(132890), art, art, randomBytes(524333), Buffer.alloc(0)]
+  const files = ['игра.zip', 'кадр 1.png', 'кадр 2.png', 'тест.mp4', 'zero.txt'].map((name, i) => ({
+    name,
+    size: payload[i].length,
+  }))
+  const add = (m, data = []) => {
+    const head = Buffer.from(JSON.stringify(m))
+    return req('/add', { 'x-meta-length': String(head.length) }, Buffer.concat([head, ...data]))
+  }
+  assert.equal((await add({ link: 'javascript:void(0)', files: [] })).code, 400)
+  const r = await add({ title: 'Игра', link: 'https://example.com', files }, payload)
+  assert.equal(r.code, 200)
+  const { id } = r.json(),
+    list = async () => (await req('/cards')).json()
+  const c = (await list())[0]
+  assert.deepEqual(
+    c.files.map((a) => a.name),
+    files.map((a) => a.name),
+  )
+  for (let i = 0; i < files.length; i++) {
+    const r = await req('/save/' + id + '/' + i)
+    assert.match(r.headers['Content-Disposition'], /^attachment/)
+    assert.deepEqual(r.buf, payload[i])
+  }
+  const range = await req('/view/' + id + '/3', { range: 'bytes=1000-2048' })
+  assert.equal(range.code, 206)
+  assert.deepEqual(range.buf, payload[3].subarray(1000, 2049))
+  assert.equal((await req('/view/' + id + '/2', { range: 'bytes=9999999-' })).code, 416)
+  await fs.writeFile(path.join(root, 'Files', 'тест.txt'), 'ok')
+  assert.equal((await list()).length, 2)
+  app = await make(root, ip, mask)
+  assert.equal((await req('/cards')).code, 401)
+  await login()
+  assert.equal((await list()).length, 2)
+  assert.equal((await req('/logout', {}, Buffer.alloc(0))).code, 200)
+  assert.equal((await req('/cards')).code, 401)
+  const loginAgain = async () => {
+    const r = await req('/login', { 'x-pin': app.pin, 'x-remember': '1' }, Buffer.alloc(0))
+    assert.match(r.headers['Set-Cookie'], /Max-Age=7776000/)
+    cookie = r.headers['Set-Cookie'].split(';')[0]
+  }
+  await loginAgain()
+  app = await make(root, ip, mask)
+  assert.equal((await req('/cards', {}, undefined, '172.24.71.52')).code, 200)
+  assert.equal((await req('/cards', {}, undefined, '172.24.72.52')).code, 403)
+  assert.equal((await req('/forget', {}, Buffer.alloc(0))).code, 404)
+  const album = (
+    await add({ album: true, files: [{ source: { id, slot: 1 } }, { source: { id, slot: 2 } }] })
+  ).json()
+  assert(album.id)
+  const remove = (id, n = 'all') => req('/remove/' + id + '/' + n, {}, Buffer.alloc(0))
+  assert.equal((await remove(album.id, 0)).code, 200)
+  app = await make(root, ip, mask)
+  assert.equal((await req('/save/' + album.id + '/0')).code, 404)
+  assert.deepEqual((await req('/save/' + album.id + '/1')).buf, art)
+  assert.equal((await remove(album.id)).code, 200)
+  assert.deepEqual((await req('/save/' + id + '/1')).buf, art)
+  const loose = (await list()).find((a) => a.title === 'тест.txt')
+  assert.equal((await remove(loose.id)).code, 200)
+  assert.equal((await list()).length, 1)
+  assert.equal((await req('/logout', {}, Buffer.alloc(0))).code, 200)
+  app = await make(root, ip, mask)
+  assert.equal((await req('/cards')).code, 401)
+  for (const name of ['favicon.ico', 'favicon.png', 'apple-touch-icon.png'])
+    assert.equal((await req('/' + name)).code, 200)
+  const html = (await req('/')).buf.toString(),
+    js = (await req('/app.js')).buf.toString()
+  const node = () => ({
+    children: [],
+    get firstChild() {
+      return this.children[0]
+    },
+    append(...n) {
+      this.children.push(...n)
+    },
+    replaceChildren(...n) {
+      this.children = n
+    },
+    classList: { add() {}, toggle() {} },
+    addEventListener(k, f) {
+      this[k] = f
+    },
+    setAttribute() {},
+    showModal() {
+      this.open = true
+    },
+  })
+  const ids = Object.fromEntries(Array.from(html.matchAll(/id="(\w+)"/g), (m) => [m[1], node()]))
+  const document = {
+    ...node(),
+    getElementById: (k) => ids[k],
+    querySelectorAll: () => [],
+    createElement: node,
+  }
+  const ctx = vm.createContext({ document, window: {}, setInterval() {}, clearTimeout, c, URL })
+  vm.runInContext(js.trim().replace(/\ninit\(\)$/, ''), ctx)
+  vm.runInContext('show(c,0)', ctx)
+  assert.equal(ids.count.textContent, '1 / 3')
+  ids.media.touchstart({ touches: [{ clientX: 240, clientY: 100 }] })
+  ids.media.touchend({ touches: [], changedTouches: [{ clientX: 20, clientY: 105 }] })
+  assert.equal(ids.count.textContent, '2 / 3')
+  document.keydown({ target: {}, key: 'ArrowRight', preventDefault() {} })
+  assert.equal(ids.count.textContent, '3 / 3')
+  ids.next.onclick()
+  assert.equal(ids.count.textContent, '1 / 3')
+  assert.equal(ids.bottom.firstChild.firstChild.href, '/save/' + id + '/0')
+})

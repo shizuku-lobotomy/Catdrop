@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#191919" />
+    <title>Catdrop · Домашняя доска</title>
+    <link rel="icon" href="/favicon.ico?v=3" sizes="16x16 32x32 48x48 64x64 128x128 256x256" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon192.png?v=3" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=3" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></symbol>
+      <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6" /></symbol>
+      <symbol id="lens" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="7.5" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol id="grid" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </symbol>
+      <symbol id="upload" viewBox="0 0 24 24">
+        <path d="M12 16V3m-6 6 6-6 6 6M3.5 15v4q0 2 2 2h13q2 0 2-2v-4" />
+      </symbol>
+    </svg>
+    <main id="board" hidden>
+      <header>
+        <h1><img src="/cat.svg" alt="" />Catdrop</h1>
+        <button id="search" class="icon" aria-label="Поиск" title="Поиск" aria-expanded="false">
+          <svg><use href="#lens" /></svg>
+        </button>
+        <button
+          id="connect"
+          class="icon"
+          title="Подключить устройство"
+          aria-label="Подключить устройство"
+          hidden
+        >
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M3 3h6.5v6.5H3zM14.5 3H21v6.5h-6.5zM3 14.5h6.5V21H3zm11.5 0h2v2h-2zm6.5 0v3m-6.5 3.5h3m3.5-1v1"
+            />
+          </svg>
+        </button>
+        <button id="logout" class="icon" title="Выйти" aria-label="Выйти" hidden>
+          <svg viewBox="0 0 24 24">
+            <path d="M10 3H5Q3 3 3 5v14q0 2 2 2h5m5-14 5 5-5 5m5-5H8" />
+          </svg>
+        </button>
+        <button class="white" id="add">
+          <svg><use href="#plus" /></svg>Добавить
+        </button>
+      </header>
+      <nav aria-label="Фильтры">
+        <button data-filter="all" class="on" aria-pressed="true">
+          <svg><use href="#grid" /></svg>Все
+        </button>
+        <button data-filter="media" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <circle cx="9" cy="9" r="1.5" />
+            <path d="m4 18 4-4 3 3 5-6 5 5" /></svg
+          >Медиа
+        </button>
+        <button data-filter="file" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 7q0-2 2-2h5l2 2h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20" /></svg
+          >Файлы
+        </button>
+        <button data-filter="link" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3m1 6 8-8" /></svg
+          >Ссылки
+        </button>
+        <button data-filter="note" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M6 3h12q3 0 3 3v9l-6 6H6q-3 0-3-3V6q0-3 3-3zM15 21v-4q0-2 2-2h4M8 8h8m-8 4h4"
+            /></svg
+          >Заметки
+        </button>
+      </nav>
+      <input
+        type="search"
+        id="query"
+        placeholder="Поиск по названию, описанию или файлу"
+        aria-label="Поиск по доске"
+        hidden
+      />
+      <div id="albums" hidden>
+        <button id="onlyAlbums" aria-pressed="false">Только альбомы</button
+        ><button id="newAlbum">＋ Создать альбом</button>
+      </div>
+      <section id="feed" aria-label="Карточки"></section>
+      <div id="empty" hidden>
+        <img src="/empty.svg" alt="" />
+        <h2>Доска пока пуста</h2>
+        <p>Перетащи сюда файлы или создай<br />карточку с заметкой и ссылкой</p>
+        <button id="first">
+          <svg><use href="#upload" /></svg>Выбрать файлы
+        </button>
+      </div>
+      <div id="none" hidden>
+        <svg><use href="#lens" /></svg>
+        <h2>Ничего не найдено</h2>
+        <button id="reset">Показать всё</button>
+      </div>
+      <footer>
+        <span id="status" role="status">Подключение…</span>
+        <button id="layout" class="icon" title="Показать списком" aria-label="Показать списком">
+          <svg viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5" /></svg
+          ><svg hidden><use href="#grid" /></svg>
+        </button>
+        <button id="refresh" class="icon" title="Обновить ленту" aria-label="Обновить ленту">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M20 10a8.3 8.3 0 0 0-14-4L3.5 9m0-5v5h5m-4.5 5a8.3 8.3 0 0 0 14 4l2.5-3m0 5v-5h-5"
+            />
+          </svg>
+        </button>
+      </footer>
+      <div id="overlay" hidden>
+        <svg><use href="#upload" /></svg>Отпусти, чтобы добавить файлы
+      </div>
+    </main>
+    <dialog id="login" aria-labelledby="loginTitle">
+      <form id="enter">
+        <img src="/cat.svg" alt="" width="58" />
+        <h2 id="loginTitle">Вход в Catdrop</h2>
+        <p>Введи шестизначный код с компьютера</p>
+        <input
+          required
+          id="pin"
+          inputmode="numeric"
+          pattern="[0-9]{6}"
+          maxlength="6"
+          placeholder="000000"
+          autocomplete="off"
+          aria-label="Код"
+          autofocus
+        />
+        <button class="white">Открыть доску</button
+        ><small>Этот браузер запомнится на 90 дней или до выхода.</small
+        ><small id="why" role="alert"></small>
+      </form>
+    </dialog>
+    <dialog id="pair" aria-labelledby="pairTitle">
+      <button class="close icon" aria-label="Закрыть">
+        <svg><use href="#cross" /></svg>
+      </button>
+      <h2 id="pairTitle">Подключить устройство</h2>
+      <p>Подключись к домашнему Wi-Fi и наведи камеру телефона на QR-код</p>
+      <img id="qr" alt="Адрес доски" /><b id="url"></b>
+      <p>Код для входа</p>
+      <b id="code"></b>
+      <button id="forget">Забыть подключённые устройства</button>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editTitle">
+      <button class="close icon" aria-label="Закрыть">
+        <svg><use href="#cross" /></svg>
+      </button>
+      <h2 id="editTitle">Новая карточка</h2>
+      <form id="post">
+        <label
+          >Название<input id="name" maxlength="120" placeholder="Можно оставить пустым"
+        /></label>
+        <label
+          >Описание<textarea
+            id="desc"
+            rows="3"
+            maxlength="4000"
+            placeholder="Заметка или описание проекта"
+          ></textarea>
+        </label>
+        <label
+          >Ссылка<input type="url" id="link" maxlength="3000" placeholder="https://github.com/…"
+        /></label>
+        <label class="drop"
+          ><svg><use href="#upload" /></svg><span id="chooseLabel">Фото, видео и файлы</span
+          ><input type="file" id="files" multiple
+        /></label>
+        <button id="library" type="button" hidden>Выбрать с доски</button>
+        <small>Первое фото или видео станет обложкой. До 60 файлов и 64 ГБ на карточку.</small>
+        <div id="picked"></div>
+        <small id="problem" role="alert"></small>
+        <button class="white" id="submit">Добавить на доску</button>
+      </form>
+    </dialog>
+    <dialog id="product" aria-labelledby="productTitle">
+      <button class="close icon" aria-label="Закрыть">
+        <svg><use href="#cross" /></svg>
+      </button>
+      <div class="productGrid">
+        <section id="gallery" aria-label="Галерея">
+          <div id="preview">
+            <div id="shot"></div>
+            <button id="enlarge" class="icon" aria-label="На весь экран" title="На весь экран">
+              <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" /></svg>
+            </button>
+            <button id="backShot" aria-label="Предыдущий кадр">‹</button
+            ><button id="nextShot" aria-label="Следующий кадр">›</button>
+          </div>
+          <div id="thumbnails"></div>
+        </section>
+        <section id="information">
+          <div id="productFormat"></div>
+          <h2 id="productTitle"></h2>
+          <p id="productDescription"></p>
+          <div id="productLink"></div>
+          <div id="downloads"></div>
+          <div id="manage">
+            <button id="removeItem">Убрать фото</button
+            ><button id="removeCard">Удалить карточку</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="libraryBox" aria-label="Выбрать фото и видео">
+      <button class="close icon" aria-label="Закрыть">
+        <svg><use href="#cross" /></svg>
+      </button>
+      <h2>Фото и видео с доски</h2>
+      <p>Оригиналы останутся в прежних карточках.</p>
+      <div id="libraryGrid"></div>
+      <button class="white" id="take">Добавить выбранные</button>
+    </dialog>
+    <dialog id="confirmBox" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Удалить карточку?</h2>
+      <p id="confirmText"></p>
+      <small id="deleteProblem" role="alert"></small>
+      <div class="actions">
+        <button id="cancelRemoval" autofocus>Отмена</button
+        ><button id="approveRemoval">В корзину</button>
+      </div>
+    </dialog>
+    <dialog id="viewer" aria-labelledby="caption">
+      <header>
+        <b id="caption"></b><span id="count"></span>
+        <button id="expandViewer" class="icon" aria-label="На весь экран" title="На весь экран">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" /></svg>
+        </button>
+        <button class="close icon" aria-label="Закрыть">
+          <svg><use href="#cross" /></svg>
+        </button>
+      </header>
+      <div id="stage">
+        <div id="media"></div>
+        <button id="prev" aria-label="Назад">‹</button
+        ><button id="next" aria-label="Вперёд">›</button>
+      </div>
+      <div id="strip"></div>
+      <div id="bottom"></div>
+    </dialog>
+  </body>
+</html>
