@@ -6,3 +6,4 @@ node_modules/
 .catdrop-stop
 Trash/
 .trusted-devices.json*
+.runtime/

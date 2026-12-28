@@ -6,11 +6,23 @@ const fs = require('node:fs'),
 const { join, extname } = require('node:path'),
   { randomBytes, randomInt, createHash } = require('node:crypto')
 const id = () => randomBytes(16).toString('hex')
+const { maxFiles, maxGiB } = require('./config.json')
+if (
+  !Number.isSafeInteger(maxFiles) ||
+  maxFiles < 1 ||
+  maxFiles > 10000 ||
+  !Number.isSafeInteger(maxGiB) ||
+  maxGiB < 1 ||
+  maxGiB > 1048576
+) {
+  throw new Error('Invalid config.json. Use whole numbers: maxFiles 1–10000, maxGiB 1–1048576.')
+}
+const limits = { maxFiles, maxGiB, metadataBytes: 32768 + maxFiles * 1200 }
 const priv = (a) =>
   require('node:net').isIPv4(a) && /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a)
 const num = (ip) => ip.split('.').reduce((n, i) => n * 256 + Number(i), 0)
 const same = (ip, a, mask) => priv(ip) && priv(a) && ((num(ip) ^ num(a)) & num(mask)) === 0
-function check(ok, status = 400, message = 'Проверь данные карточки') {
+function check(ok, status = 400, message = 'Check the card details') {
   if (!ok) throw Object.assign(Error(message), { status })
 }
 const types = new Map(
@@ -48,11 +60,11 @@ async function upload(req, root, resolveMedia) {
     Number.isSafeInteger(size) &&
       Number.isInteger(n) &&
       n > 0 &&
-      n <= 65536 &&
+      n <= limits.metadataBytes &&
       n <= size &&
-      size - n <= 64 * 1024 ** 3,
+      size - n <= maxGiB * 1024 ** 3,
     413,
-    'До 64 ГБ на карточку',
+    'Card exceeds upload limits',
   )
   const key = id(),
     tmp = join(root, '.tmp-' + key),
@@ -77,7 +89,8 @@ async function upload(req, root, resolveMedia) {
         } catch {
           check(false)
         }
-        check(m && Array.isArray(m.files) && m.files.length <= 60)
+        check(m && Array.isArray(m.files))
+        check(m.files.length <= maxFiles, 413, 'Card exceeds upload limits')
         const files = m.files.map((a, index) => {
           if (a?.source && m.album === true) {
             const source = resolveMedia(a.source)
@@ -97,12 +110,16 @@ async function upload(req, root, resolveMedia) {
           return file(a.name, a.size)
         })
         check(files.reduce((s, a, j) => s + (copies.has(j) ? 0 : a.size), n) === size)
-        check(files.reduce((s, a) => s + a.size, 0) <= 64 * 1024 ** 3, 413, 'До 64 ГБ на карточку')
+        check(
+          files.reduce((s, a) => s + a.size, 0) <= maxGiB * 1024 ** 3,
+          413,
+          'Card exceeds upload limits',
+        )
         if (m.album === true)
           check(
             files.length >= 2 && files.every((a) => /^(image|video)\//.test(a.type)),
             400,
-            'Выбери минимум два фото или видео',
+            'Choose at least two photos or videos',
           )
         let link = ''
         if (m.link) {
@@ -118,7 +135,7 @@ async function upload(req, root, resolveMedia) {
               !u.password &&
               u.href.length <= 3000,
             400,
-            'Нужна ссылка HTTP или HTTPS',
+            'Enter an HTTP or HTTPS link',
           )
           link = u.href
         }
@@ -128,14 +145,14 @@ async function upload(req, root, resolveMedia) {
           desc = String(m.desc || '')
             .trim()
             .slice(0, 4000)
-        check(title || desc || link || files.length, 400, 'Добавь текст, ссылку или файл')
+        check(title || desc || link || files.length, 400, 'Add text, a link or a file')
         c = {
           id: key,
           title:
             title ||
             files.find((a) => a.type.startsWith('application'))?.name ||
             (link ? new URL(link).hostname : files[0]?.name) ||
-            'Заметка',
+            'Note',
           desc,
           link,
           files,
@@ -143,16 +160,16 @@ async function upload(req, root, resolveMedia) {
         }
         if (m.album === true) {
           c.album = true
-          c.title = title || 'Фотоальбом'
+          c.title = title || 'Photo album'
         }
       }
       while (i < c.files.length && (off < buf.length || !c.files[i].size || copies.has(i))) {
         if (copies.has(i)) {
           const src = copies.get(i),
             dest = join(tmp, i + '.bin')
-          check((await regular(src)).size === c.files[i].size, 409, 'Файл изменился')
+          check((await regular(src)).size === c.files[i].size, 409, 'The file has changed')
           await f.copyFile(src, dest, fs.constants.COPYFILE_EXCL)
-          check((await regular(dest)).size === c.files[i].size, 409, 'Файл изменился')
+          check((await regular(dest)).size === c.files[i].size, 409, 'The file has changed')
           i++
           continue
         }
@@ -237,8 +254,7 @@ async function make(base, addr, mask, port = 8787) {
       if (Number.isSafeInteger(until) && until > Date.now()) trusted.set(hash, until)
     }
   } catch (e) {
-    if (e.code !== 'ENOENT')
-      console.warn('Список устройств недоступен. Потребуется повторный вход.')
+    if (e.code !== 'ENOENT') console.warn('Saved devices are unavailable. Sign in again.')
   }
   function persist() {
     for (const [hash, until] of trusted) if (until <= Date.now()) trusted.delete(hash)
@@ -261,7 +277,7 @@ async function make(base, addr, mask, port = 8787) {
         .filter((a) => present.has(a.slot + '.bin'))
       if (c.id === d.name) cards.set(c.id, c)
     } catch {
-      console.warn('Пропущена запись', d.name)
+      console.warn('Skipped card', d.name)
     }
   }
   async function list() {
@@ -299,6 +315,7 @@ async function make(base, addr, mask, port = 8787) {
   const web = new Map([
     ['/', ['index.html', 'text/html; charset=utf-8']],
     ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+    ['/lang.js', ['lang.js', 'text/javascript; charset=utf-8']],
     ['/style.css', ['style.css', 'text/css']],
     ['/cat.svg', ['cat.svg', 'image/svg+xml']],
     ['/empty.svg', ['empty.svg', 'image/svg+xml']],
@@ -314,7 +331,7 @@ async function make(base, addr, mask, port = 8787) {
     check(
       Number.isSafeInteger(slot) && a && /^(image|video)\//.test(a.type),
       404,
-      'Обнови список фотографий',
+      'Refresh the photo list',
     )
     return { a, path: entry ? entry.p : join(board, k, slot + '.bin') }
   }
@@ -322,8 +339,8 @@ async function make(base, addr, mask, port = 8787) {
   async function remove(k, part) {
     const entry = direct.get(k),
       c = entry?.c || cards.get(k)
-    check(c, 404, 'Карточка уже удалена')
-    check(!editing.has(k), 409, 'Карточка уже изменяется')
+    check(c, 404, 'This card has already been deleted')
+    check(!editing.has(k), 409, 'This card is being updated')
     editing.add(k)
     try {
       await folder(trash)
@@ -338,7 +355,7 @@ async function make(base, addr, mask, port = 8787) {
         check(
           s.ino === entry.ino && s.mtimeMs === c.date && s.size === c.files[0].size,
           409,
-          'Файл изменился',
+          'The file has changed',
         )
         const dest = join(trash, 'file-' + id())
         await f.mkdir(dest)
@@ -347,7 +364,7 @@ async function make(base, addr, mask, port = 8787) {
       } else {
         const slot = Number(part),
           a = slotOf(c, slot)
-        check(a && c.files.length > 1, 409, 'Обнови карточку')
+        check(a && c.files.length > 1, 409, 'Refresh this card')
         const src = join(dir, slot + '.bin'),
           dest = join(trash, 'item-' + k + '-' + slot)
         await regular(src)
@@ -377,11 +394,7 @@ async function make(base, addr, mask, port = 8787) {
         'Content-Security-Policy',
         "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
       )
-      check(
-        (local || same(ip, addr, mask)) && req.headers.host === host,
-        403,
-        'Только домашняя сеть',
-      )
+      check((local || same(ip, addr, mask)) && req.headers.host === host, 403, 'Local network only')
       const get = ['GET', 'HEAD'].includes(req.method),
         url = req.url.split('?')[0]
       check(
@@ -390,7 +403,7 @@ async function make(base, addr, mask, port = 8787) {
             req.headers.origin === origin &&
             req.headers['x-board'] === '1'),
         403,
-        'Запрос отклонён',
+        'Request rejected',
       )
       if (get && web.has(url)) {
         const [name, type] = web.get(url)
@@ -401,10 +414,10 @@ async function make(base, addr, mask, port = 8787) {
       if (url === '/login' && !get) {
         const t = Date.now(),
           a = (attempts.get(ip) || []).filter((n) => n > t - 60000)
-        check(a.length < 6, 429, 'Подожди минуту перед следующей попыткой')
+        check(a.length < 6, 429, 'Wait one minute before trying again')
         if (req.headers['x-pin'] !== pin) {
           attempts.set(ip, [...a, t])
-          check(false, 401, 'Неверный код')
+          check(false, 401, 'Incorrect code')
         }
         attempts.delete(ip)
         const token = id(),
@@ -424,10 +437,11 @@ async function make(base, addr, mask, port = 8787) {
       }
       const key = (req.headers.cookie || '').match(/(?:^|; *)board=([a-f0-9]{32})(?:;|$)/)?.[1]
       const auth = session.get(key) === ip || !!(key && trusted.get(digest(key)) > Date.now())
-      if (get && url === '/info') return send({ auth, local, origin, pin: local ? pin : undefined })
+      if (get && url === '/info')
+        return send({ auth, local, origin, limits, pin: local ? pin : undefined })
       if (local && get && url === '/qr')
         return send(require('./qr.cjs')(origin + '/'), 'image/svg+xml')
-      check(auth, 401, 'Введи код с компьютера')
+      check(auth, 401, 'Enter the code shown on the host computer')
       if (get && url === '/cards') return send(await list())
       const deletion = /^\/remove\/([a-f0-9]+)\/(all|\d+)$/.exec(url)
       if (!get && deletion) {
@@ -447,7 +461,7 @@ async function make(base, addr, mask, port = 8787) {
         return send({ ok: true })
       }
       if (!get && url === '/add') {
-        check(sending < 4, 429, 'Загружаются другие файлы')
+        check(sending < 4, 429, 'Other uploads are in progress. Try again shortly.')
         sending++
         try {
           const c = await upload(req, board, resolveMedia)
@@ -463,7 +477,7 @@ async function make(base, addr, mask, port = 8787) {
           entry = direct.get(k),
           card = entry?.c || cards.get(k),
           a = card && slotOf(card, Number(i))
-        check(a, 404, 'Нет вложения')
+        check(a, 404, 'Attachment not found')
         const dir = entry ? loose : join(board, k)
         check((await f.lstat(dir)).isDirectory(), 403)
         return await download(
@@ -474,11 +488,11 @@ async function make(base, addr, mask, port = 8787) {
           action === 'save' || a.type.startsWith('application'),
         )
       }
-      check(false, 404, 'Не найдено')
+      check(false, 404, 'Not found')
     } catch (e) {
       if (res.headersSent) return res.destroy()
       send(
-        { error: e.status ? e.message : 'Проверь место на диске и доступ к папкам' },
+        { error: e.status ? e.message : 'Check available disk space and folder permissions' },
         undefined,
         e.status || 500,
       )
@@ -502,11 +516,11 @@ async function main() {
       .filter((n) => !n.internal && priv(n.address) && n.cidr && Number(n.cidr.split('/')[1]) >= 8)
       .map((n) => ({ ...n, name })),
   )
-  check(nets.length, 400, 'Нет локального IPv4. Проверь подключение к роутеру.')
+  check(nets.length, 400, 'No local IPv4 address found. Check your connection to the router.')
   const wired = nets.filter((n) => n.name === 'Ethernet')
   let net = wired.length === 1 ? wired[0] : null
   if (!net) {
-    check(!process.argv.includes('--ethernet'), 400, 'Не найден единственный адрес Ethernet')
+    check(!process.argv.includes('--ethernet'), 400, 'Could not identify a single Ethernet address')
     nets.forEach((v, i) => console.log(i + 1, v.name, v.address))
     const rl = require('node:readline/promises').createInterface({
       input: process.stdin,
@@ -514,16 +528,22 @@ async function main() {
     })
     try {
       net =
-        nets[Number(await rl.question('Выбери номер домашнего Ethernet или Wi-Fi (не VPN) > ')) - 1]
+        nets[
+          Number(
+            await rl.question(
+              'Select the number for your home Ethernet or Wi-Fi connection. Avoid VPN adapters. > ',
+            ),
+          ) - 1
+        ]
     } finally {
       rl.close()
     }
   }
-  check(net, 400, 'Нет такой сети')
+  check(net, 400, 'Invalid network selection')
   const { server, pin, origin } = await make(__dirname, net.address, net.netmask)
   server.on('error', (e) => {
     console.error(
-      e.code === 'EADDRINUSE' ? 'Порт 8787 уже занят. Закрой предыдущий запуск.' : e.message,
+      e.code === 'EADDRINUSE' ? 'Port 8787 is in use. Close the other instance first.' : e.message,
     )
     process.exitCode = 1
   })
@@ -544,16 +564,16 @@ async function main() {
     }, 1000)
     timer.unref()
     console.log(
-      '\n  Catdrop   •   Домашняя доска\n\n  Адрес  ' +
+      '\n  Catdrop   •   Local board\n\n  Address  ' +
         origin +
-        '\n  Код    ' +
+        '\n  Code    ' +
         pin +
-        '\n\n  Только для доверенной сети. HTTP без шифрования.\n  Остановить — Ctrl+C или закрыть это окно.\n',
+        '\n\n  Use only on a trusted network. HTTP traffic is unencrypted.\n  Press Ctrl+C or close this window to stop.\n',
     )
     if (process.platform === 'win32' && !process.argv.includes('--quiet'))
       require('node:child_process')
         .spawn('explorer.exe', [origin], { stdio: 'ignore' })
-        .on('error', () => console.log('Открой адрес вручную.'))
+        .on('error', () => console.log('Open the address in your browser.'))
   })
 }
 if (require.main === module)

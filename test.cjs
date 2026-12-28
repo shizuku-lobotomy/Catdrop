@@ -8,7 +8,7 @@ const fs = require('node:fs/promises'),
 const { Readable, Writable } = require('node:stream'),
   { once } = require('node:events')
 const { randomBytes } = require('node:crypto')
-test('Домашняя доска и клиентская галерея', async (t) => {
+test('Board, sessions, uploads and client gallery', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'catdrop-test-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   // Synthetic addresses for in-memory requests only.
@@ -71,8 +71,10 @@ test('Домашняя доска и клиентская галерея', async
   // At the limit an empty stream reaches the incomplete body check (400).
   const declared = (bytes) =>
     req('/add', { 'x-meta-length': '100', 'content-length': String(bytes + 100) }, Buffer.alloc(0))
-  assert.equal((await declared(64 * 1024 ** 3)).code, 400)
-  assert.equal((await declared(64 * 1024 ** 3 + 1)).code, 413)
+  const { maxFiles, maxGiB } = require('./config.json')
+  assert.equal((await req('/info')).json().limits.maxFiles, maxFiles)
+  assert.equal((await declared(maxGiB * 1024 ** 3)).code, 400)
+  assert.equal((await declared(maxGiB * 1024 ** 3 + 1)).code, 413)
   const art = (await req('/art.png')).buf
   const payload = [randomBytes(132890), art, art, randomBytes(524333), Buffer.alloc(0)]
   const files = ['игра.zip', 'кадр 1.png', 'кадр 2.png', 'тест.mp4', 'zero.txt'].map((name, i) => ({
@@ -169,6 +171,7 @@ test('Домашняя доска и клиентская галерея', async
     createElement: node,
   }
   const ctx = vm.createContext({ document, window: {}, setInterval() {}, clearTimeout, c, URL })
+  vm.runInContext((await req('/lang.js')).buf.toString(), ctx)
   vm.runInContext(js.trim().replace(/\ninit\(\)$/, ''), ctx)
   vm.runInContext('show(c,0)', ctx)
   assert.equal(ids.count.textContent, '1 / 3')

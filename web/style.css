@@ -931,7 +931,7 @@ textarea {
     margin: auto auto 17dvh;
   }
 }
-/* Лента */
+/* Feed */
 article {
   cursor: pointer;
   transition:
@@ -1008,7 +1008,7 @@ article:hover .cover img {
   bottom: 5px;
   right: 5px;
 }
-/* Подробная карточка */
+/* Card details */
 #product {
   width: min(1080px, 95vw);
   padding: 0;
@@ -1210,7 +1210,7 @@ article:hover .cover img {
   flex: none;
   font-size: 13px;
 }
-/* Просмотр */
+/* Viewer */
 #viewer {
   inset: 0;
   margin: 0;
@@ -1501,5 +1501,42 @@ article:hover .cover img {
   }
   #feed:not(.list) .details {
     padding-inline: 8px;
+  }
+}
+.language {
+  font:
+    500 13px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #fff;
+  background: #222b;
+  border: 1px solid #fff3;
+  border-radius: 12px;
+  padding: 7px 5px;
+  cursor: pointer;
+}
+.language option {
+  color: white;
+  background: #202020;
+}
+#login .language {
+  margin-bottom: 12px;
+}
+footer .language {
+  margin-inline: 4px;
+}
+@media (max-width: 470px) {
+  #status {
+    min-width: 0;
+    line-height: 1.2;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  #status:before {
+    flex-shrink: 0;
+  }
+  footer .language {
+    font-size: 12px;
+    padding: 6px 2px;
   }
 }

@@ -14,13 +14,14 @@ const btn = (text, run, cls = '') => {
 }
 const size = (n) => {
   let i = Math.min(4, Math.floor(Math.log(Math.max(1, n)) / Math.log(1024)))
-  return +(n / 1024 ** i).toFixed(1) + ' ' + ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'][i]
+  return +(n / 1024 ** i).toFixed(1) + ' ' + [t('B'), t('KiB'), t('MiB'), t('GiB'), t('TiB')][i]
 }
 const media = (a) => /^(image|video)\//.test(a.type)
 const photos = (c) => c.files.map((a, i) => (media(a) ? i : -1)).filter((i) => i >= 0)
 const ordinary = (c) => c.files.some((a) => !media(a))
 const path = (c, i, method = 'view') => '/' + method + '/' + c.id + '/' + (c.files[i].slot ?? i)
 let reconnecting = false
+let limits
 let all = [],
   filter = 'all',
   selected = [],
@@ -44,10 +45,10 @@ async function api(url, post = false, headers = {}) {
       return null
     }
     lock()
-    throw Error('Нужен код')
+    throw Error(t('Code required'))
   }
   const data = await r.json()
-  if (!r.ok) throw Error(data.error)
+  if (!r.ok) throw Error(t(data.error))
   return data
 }
 function lock() {
@@ -58,8 +59,11 @@ function lock() {
   $('login').showModal()
 }
 async function init() {
+  setupLanguage()
   try {
     const info = await api('/info')
+    limits = info.limits
+    $('limitInfo').textContent = limitLabel()
     $('connect').hidden = !info.local
     $('logout').hidden = info.local
     if (info.local) {
@@ -88,10 +92,10 @@ $('enter').onsubmit = async (e) => {
   }
 }
 $('forget').onclick = async () => {
-  if (!confirm('На других устройствах придётся снова ввести код. Продолжить?')) return
+  if (!confirm(t('Other devices will need to sign in again. Continue?'))) return
   try {
     await api('/forget', true)
-    $('forget').textContent = 'Устройства отключены'
+    $('forget').textContent = t('Devices signed out')
   } catch (e) {
     $('forget').textContent = e.message
   }
@@ -118,7 +122,8 @@ function asset(c, i, full = false) {
   }
   node.src = path(c, i) + (v && !full ? '#t=0.1' : '')
   node.onerror = () => {
-    if (node.isConnected) node.replaceWith(el('p', '', 'Нет превью. Скачай оригинал.'))
+    if (node.isConnected)
+      node.replaceWith(el('p', '', t('Preview unavailable. Download the original.')))
   }
   return node
 }
@@ -141,22 +146,22 @@ function actions(c, current) {
     l.title = a.name
     box.append(l)
   }
-  for (let i of files) download(i, files.length > 1 ? '↓ ' + c.files[i].name : 'Скачать')
-  if (c.link) box.append(link('Открыть ссылку', c.link))
+  for (let i of files) download(i, files.length > 1 ? '↓ ' + c.files[i].name : t('Download'))
+  if (c.link) box.append(link(t('Open link'), c.link))
   if (current != null)
-    download(current, c.files[current].type.startsWith('image') ? '↓ Фото' : '↓ Видео')
-  else if (!files.length && photos(c).length === 1) download(photos(c)[0], 'Скачать')
+    download(current, c.files[current].type.startsWith('image') ? t('↓ Photo') : t('↓ Video'))
+  else if (!files.length && photos(c).length === 1) download(photos(c)[0], t('Download'))
   if (box.firstChild) box.firstChild.classList.add('white')
   return box
 }
 function formatOf(a) {
   const ext = a.name.match(/\.([^./]{1,10})$/)
-  return ext ? ext[1].toUpperCase() : 'Файл'
+  return ext ? ext[1].toUpperCase() : t('File')
 }
 function labelOf(c) {
-  if (isAlbum(c)) return 'Альбом · ' + c.files.length
+  if (isAlbum(c)) return t('Album · ') + c.files.length
   const main = c.files.find((a) => !media(a)) || c.files[0]
-  if (!main) return c.link ? 'Ссылка' : 'Заметка'
+  if (!main) return c.link ? t('Link') : t('Note')
   return formatOf(main)
 }
 function card(c) {
@@ -166,7 +171,7 @@ function card(c) {
     file = c.files.find((a) => !media(a))
   article.tabIndex = 0
   article.setAttribute('role', 'button')
-  article.setAttribute('aria-label', 'Открыть карточку ' + c.title)
+  article.setAttribute('aria-label', t('Open card ') + c.title)
   article.onclick = () => openProduct(c)
   article.onkeydown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -207,7 +212,11 @@ function openProduct(c) {
   $('productFormat').textContent =
     labelOf(c) +
     '  ·  ' +
-    new Date(c.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+    new Date(c.date).toLocaleDateString(language === 'ru' ? 'ru-RU' : 'en-US', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    })
   $('productTitle').textContent = c.title
   $('productDescription').textContent = c.desc
   $('productLink').replaceChildren()
@@ -222,7 +231,7 @@ function openProduct(c) {
       ? []
       : items.map((i, n) => {
           const thumb = btn('', () => selectShot(n))
-          thumb.setAttribute('aria-label', 'Кадр ' + (n + 1))
+          thumb.setAttribute('aria-label', t('Slide ') + (n + 1))
           thumb.append(asset(c, i))
           return thumb
         })),
@@ -238,8 +247,8 @@ function selectShot(n) {
   const i = items[position]
   $('removeItem').hidden = i == null || c.files.length < 2
   $('removeItem').textContent =
-    i != null && c.files[i].type.startsWith('video') ? 'Убрать видео' : 'Убрать фото'
-  $('removeCard').textContent = isAlbum(c) ? 'Удалить альбом' : 'Удалить карточку'
+    i != null && c.files[i].type.startsWith('video') ? t('Remove video') : t('Remove photo')
+  $('removeCard').textContent = isAlbum(c) ? t('Delete album') : t('Delete card')
   if (items.length) {
     const image = asset(c, i, true)
     if (image.tagName === 'IMG') image.onclick = () => enlarge(false)
@@ -260,8 +269,8 @@ function selectShot(n) {
       download = link('', path(c, k, 'save'), a.name)
     const text = el('span', 'downloadText')
     text.append(el('b', '', a.name), el('small', '', size(a.size)))
-    download.append(text, el('span', 'downloadWord', 'Скачать ↓'))
-    download.title = 'Скачать ' + a.name
+    download.append(text, el('span', 'downloadWord', t('Download ↓')))
+    download.title = t('Download ') + a.name
     box.append(download)
   }
 }
@@ -287,7 +296,7 @@ function wide(on) {
   lastTap = null
   $('viewer').classList.remove('clean')
   $('viewer').classList.toggle('wide', on)
-  $('expandViewer').title = on ? 'Вернуть в окно' : 'На весь экран'
+  $('expandViewer').title = on ? t('Exit full screen') : t('Full screen')
   $('expandViewer').setAttribute('aria-label', $('expandViewer').title)
   if (!on) {
     if (enteredFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {})
@@ -346,10 +355,10 @@ async function reload(force = false) {
       draw()
     }
     $('status').classList.remove('off')
-    $('status').textContent = 'Домашняя сеть  ·  ' + location.hostname
+    $('status').textContent = t('Local network  ·  ') + location.hostname
   } catch (e) {
     $('status').classList.add('off')
-    $('status').textContent = 'Нет связи с компьютером'
+    $('status').textContent = t('Connection lost')
   }
 }
 $('refresh').onclick = () => {
@@ -362,7 +371,7 @@ function layout(list) {
   const icons = $('layout').querySelectorAll('svg')
   icons[0].toggleAttribute('hidden', list)
   icons[1].toggleAttribute('hidden', !list)
-  $('layout').title = list ? 'Показать сеткой' : 'Показать списком'
+  $('layout').title = list ? t('Grid view') : t('List view')
   $('layout').setAttribute('aria-label', $('layout').title)
   try {
     localStorage.setItem('catdrop:layout', list ? 'list' : 'grid')
@@ -412,7 +421,7 @@ function show(c, index) {
   $('strip').replaceChildren(
     ...items.map((i, n) => {
       let b = btn('', () => slide(n))
-      b.setAttribute('aria-label', 'Кадр ' + (n + 1))
+      b.setAttribute('aria-label', t('Slide ') + (n + 1))
       b.append(asset(c, i))
       return b
     }),
@@ -506,14 +515,16 @@ function isAlbum(c) {
 }
 function editAlbum(value) {
   album = value
-  $('editTitle').textContent = value ? 'Новый альбом' : 'Новая карточка'
-  $('chooseLabel').textContent = value ? 'Выбрать фото и видео' : 'Фото, видео и файлы'
+  $('editTitle').textContent = value ? t('New album') : t('New card')
+  $('chooseLabel').textContent = value
+    ? t('Choose photos and videos')
+    : t('Photos, videos and files')
   $('files').accept = value
     ? 'image/png,image/jpeg,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime'
     : ''
   $('library').hidden = !value
   $('library').disabled = !all.some((c) => photos(c).length)
-  $('submit').textContent = value ? 'Создать альбом' : 'Добавить на доску'
+  $('submit').textContent = value ? t('Create album') : t('Add to board')
   $('problem').textContent = ''
 }
 $('onlyAlbums').onclick = () => {
@@ -570,7 +581,7 @@ function attach(list) {
     editAlbum(false)
     $('editor').showModal()
   }
-  if (selected.length + list.length > 60) $('problem').textContent = 'До 60 файлов на карточку'
+  if (selected.length + list.length > limits.maxFiles) $('problem').textContent = limitLabel()
   else {
     $('problem').textContent = ''
     selected.push(...list)
@@ -612,11 +623,11 @@ $('post').onsubmit = (e) => {
   e.preventDefault()
   if (busy) return
   if (album && (selected.length < 2 || selected.some((a) => !media(a)))) {
-    $('problem').textContent = 'Выбери минимум два фото или видео в поддерживаемом формате'
+    $('problem').textContent = t('Choose at least two supported photos or videos')
     return
   }
   if (!album && selected.some((a) => a.source)) {
-    $('problem').textContent = 'Открой «Создать альбом», чтобы сохранить снимки с доски'
+    $('problem').textContent = t('Open “Create album” to save photos from the board')
     return
   }
   let m = {
@@ -631,15 +642,15 @@ $('post').onsubmit = (e) => {
       type: 'application/octet-stream',
     })
   if (!m.title && !m.desc && !m.link && !selected.length) {
-    $('problem').textContent = 'Добавь текст, ссылку или файлы'
+    $('problem').textContent = t('Add text, a link or files')
     return
   }
   if (
-    selected.reduce((n, a) => n + a.size, 0) > 64 * 1024 ** 3 ||
-    selected.length > 60 ||
-    head.size > 65536
+    selected.reduce((n, a) => n + a.size, 0) > limits.maxGiB * 1024 ** 3 ||
+    selected.length > limits.maxFiles ||
+    head.size > limits.metadataBytes
   ) {
-    $('problem').textContent = 'До 60 файлов и 64 ГБ на карточку'
+    $('problem').textContent = limitLabel()
     return
   }
   const xhr = new XMLHttpRequest()
@@ -654,16 +665,16 @@ $('post').onsubmit = (e) => {
   xhr.setRequestHeader('X-Board', '1')
   xhr.setRequestHeader('X-Meta-Length', String(head.size))
   xhr.upload.onprogress = (e) => {
-    $('submit').textContent = 'Загрузка · ' + Math.floor((100 * e.loaded) / body.size) + '%'
+    $('submit').textContent = t('Uploading · ') + Math.floor((100 * e.loaded) / body.size) + '%'
   }
   xhr.onloadend = async () => {
     busy = false
     disable(false)
-    $('submit').textContent = album ? 'Создать альбом' : 'Добавить на доску'
+    $('submit').textContent = album ? t('Create album') : t('Add to board')
     if (xhr.status !== 200) {
-      let msg = 'Ошибка передачи. Проверь подключение.'
+      let msg = t('Upload failed. Check your connection.')
       try {
-        msg = JSON.parse(xhr.responseText).error
+        msg = t(JSON.parse(xhr.responseText).error)
       } catch {}
       $('problem').textContent = msg
       if (xhr.status === 401) lock()
@@ -690,11 +701,11 @@ $('library').onclick = () => {
       if (selected.some((f) => f.url === url)) continue
       const b = btn('', () => {
         if (chosen.has(url)) chosen.delete(url)
-        else if (chosen.size + selected.length < 60)
+        else if (chosen.size + selected.length < limits.maxFiles)
           chosen.set(url, { ...a, url, source: { id: c.id, slot: a.slot ?? i } })
         b.setAttribute('aria-pressed', String(chosen.has(url)))
         $('take').disabled = !chosen.size
-        $('take').textContent = 'Добавить выбранные · ' + chosen.size
+        $('take').textContent = t('Add selected · ') + chosen.size
       })
       b.setAttribute('aria-label', a.name)
       b.title = a.name
@@ -702,9 +713,9 @@ $('library').onclick = () => {
       available.push(b)
     }
   $('libraryGrid').replaceChildren(
-    ...(available.length ? available : [el('p', '', 'Все файлы уже выбраны')]),
+    ...(available.length ? available : [el('p', '', t('All files are already selected'))]),
   )
-  $('take').textContent = 'Добавить выбранные'
+  $('take').textContent = t('Add selected')
   $('take').disabled = true
   $('take').onclick = () => {
     $('libraryBox').close()
@@ -721,14 +732,16 @@ function askRemoval(part) {
     a = part === 'all' ? null : c.files[part],
     slot = a ? (a.slot ?? part) : 'all'
   $('confirmTitle').textContent = a
-    ? 'Убрать вложение?'
+    ? t('Remove attachment?')
     : isAlbum(c)
-      ? 'Удалить весь альбом?'
-      : 'Удалить карточку?'
+      ? t('Delete the entire album?')
+      : t('Delete card?')
   $('confirmText').textContent =
-    '«' +
+    (language === 'ru' ? '«' : '“') +
     (a ? a.name : c.title) +
-    '» исчезнет с доски на всех устройствах. Данные останутся в папке Trash на компьютере.'
+    t(
+      '” will disappear from the board on all devices. The files will stay in the Trash folder on the host computer.',
+    )
   $('deleteProblem').textContent = ''
   $('cancelRemoval').onclick = () => $('confirmBox').close()
   $('approveRemoval').onclick = async () => {

@@ -1,49 +1,83 @@
 # Catdrop
 
-Домашняя доска для передачи файлов между устройствами в одной сети. Запустите Catdrop на компьютере и откройте доску на телефоне по QR-коду. Компьютер может быть подключён к роутеру кабелем, а телефон по Wi-Fi.
+**English** · [Русский](README.ru.md)
 
-Каждая установка работает самостоятельно. При первом запуске Catdrop создаёт пустое хранилище рядом с сервером. В проекте нет общего аккаунта, облачного хранилища, аналитики или связи с досками других пользователей.
+Share files between a computer and a phone on the same local network. Run Catdrop on one computer, open the board on another device, and transfer photos, videos, documents, links or notes in either direction.
 
-## Быстрый запуск
+Each installation starts empty. Your computer stores the files and serves the board. Catdrop does not use a central account, analytics or a cloud relay.
 
-1. Установите [Node.js](https://nodejs.org/) версии 22 или новее. Другие пакеты не нужны.
-2. Скачайте проект через **Code → Download ZIP** и распакуйте в постоянную папку на диске с достаточным запасом места.
-3. В Windows запустите **Start.cmd** и оставьте окно открытым. На других системах откройте терминал в папке проекта и выполните `node server.cjs`.
-4. Если появится список сетей, выберите домашнее подключение. Не выбирайте VPN или гостевую сеть. При единственном подходящем адресе интерфейса Ethernet он выбирается автоматически.
-5. Откройте в браузере адрес из окна сервера. На этом компьютере вход автоматический.
-6. Нажмите значок QR рядом с «Добавить». Подключите телефон к тому же роутеру, отсканируйте код и введите шесть цифр с экрана компьютера.
+## From desktop to phone
 
-Для остановки используйте **Stop.cmd** в той же папке или нажмите Ctrl+C в терминале. Во время сна компьютера и после остановки сервера доска недоступна.
+The same sample wallpaper appears on the desktop board and in the phone's download view. These screenshots use a separate demo installation.
 
-## Работа с доской
+<table>
+<tr><td width="76%"><img src="docs/board.png" alt="Desktop board with a wallpaper and a photo album"></td><td width="24%"><img src="docs/phone.png" alt="The same wallpaper on a phone with a Download button"></td></tr>
+</table>
 
-- **Карточка.** Добавьте файлы, ссылку или текст. Первый снимок или видео станет обложкой. Можно менять порядок вложений перед отправкой. Поддерживаются перетаскивание и вставка из буфера обмена.
-- **Альбом.** В разделе «Медиа» выберите «Создать альбом». Добавьте два или больше снимков или видео. При выборе с доски создаются отдельные копии.
-- **Просмотр.** Нажмите на карточку, затем на снимок. Двойной щелчок или двойное касание разворачивает его на весь экран. Листайте свайпами или стрелками. Поддержка видео зависит от кодеков браузера.
-- **Загрузка.** В одной карточке до 60 файлов общим объёмом до 64 ГиБ. Сервер записывает данные потоком и отдаёт оригиналы без перекодирования. Доступный размер зависит также от браузера, файловой системы и свободного места.
-- **Удаление.** В подробной карточке можно убрать отдельный снимок или видео из группы либо перенести всю запись в локальную корзину. Удаление видно всем участникам.
+## Quick start
 
-## Доступ
+1. Select **Code → Download ZIP** on GitHub. Extract the entire folder to a writable drive with enough free space for your uploads.
+2. Start Catdrop using the instructions below. Keep the terminal open while sharing.
+3. If prompted, select the network adapter connected to your home router. Avoid VPN and guest networks. Catdrop automatically uses Ethernet when it finds a single suitable address on that interface.
+4. Open the address printed in the terminal. The host computer signs in automatically.
+5. On the host, select **Connect a device** (the QR icon). Connect your phone to the same network, scan the QR code and enter the six-digit code shown on the host.
 
-Используйте доску только в доверенной локальной сети. Передача идёт по HTTP без шифрования. Любой, кто вошёл по коду, может видеть, добавлять, скачивать и удалять материалы. Не открывайте порт на роутере в интернет. Внешние ссылки в карточках открываются только по нажатию.
+| System | Install and start | Stop |
+| --- | --- | --- |
+| Windows 10/11 | Double-click **Start.cmd**. For setup only, run **Install.cmd**. | **Stop.cmd** or Ctrl+C |
+| macOS | Open Terminal in the extracted folder and run `sh start.sh`. You can also use `sh Start.command`. | Ctrl+C or `sh start.sh --stop` |
+| Linux | Open a terminal in the extracted folder and run `sh start.sh`. | Ctrl+C or `sh start.sh --stop` |
 
-При перезапуске код меняется. На телефоне браузер запоминается на 90 дней с помощью cookie. Выход отзывает ключ. На компьютере можно забыть все устройства через окно QR. Если адрес компьютера изменился, откройте новый адрес и войдите повторно.
+The launcher checks for Node.js 22 or later. If needed, it downloads [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/) for your platform, checks its SHA-256 digest against the pinned [official checksums](https://nodejs.org/dist/v24.24.0/SHASUMS256.txt), and installs a portable copy in `.runtime/`. No administrator access, global runtime changes or npm packages are required. The initial download needs internet access. Once Node is available, the board works offline.
 
-Если телефон не подключается, проверьте, что устройства в одной подсети, в роутере отключена изоляция клиентов и брандмауэр разрешает входящие подключения к Node.js в доверенной сети. Приложение не изменяет настройки роутера или брандмауэра.
+Automatic downloads support x64 and ARM64 on Windows, macOS and Linux systems compatible with official Node binaries. The Unix launcher needs a shell, tar, curl or wget, and sha256sum or shasum. Run `sh start.sh --setup` to prepare the runtime without starting the board. If your platform needs a different build, install a compatible [Node.js](https://nodejs.org/) and run `node server.cjs` directly.
 
-## Хранение и восстановление
+## Language
 
-| Путь | Содержимое |
+English is the default. Choose **English** or **Русский** from the language menu in the board footer or above the sign-in form. The selection is saved in that browser. Switching languages leaves your filenames, notes and other content intact.
+
+## Share something
+
+- **Add a card.** Click **Add**, select files and optionally add a title, description and link. You can also drop files or paste a screenshot. The first photo or video is the cover. Use ↑ to change the order.
+- **Create an album.** Choose **Media → Create album**, then select at least two photos or videos. Choosing existing media makes independent copies and uses additional disk space.
+- **Preview and download.** Open a card, select an image and double-click or double-tap it for full screen. Swipe or use the arrow keys to browse. Choose **Download** for the original bytes. Video playback depends on browser codec support.
+- **Remove items.** Open a card to move it to the host's local trash. In a group, you can remove one photo or video at a time. Changes affect all connected devices.
+
+## Change upload limits
+
+The default is **60 files and 64 GiB per card**, summed across all attachments. To increase both limits, stop the server, open [config.json](config.json) in a text editor, and replace its contents with, for example,
+
+```json
+{
+  "maxFiles": 120,
+  "maxGiB": 128
+}
+```
+
+Save the file, restart Catdrop and refresh the browser tabs. The editor and server use the same settings. You can change either value independently. Use positive whole numbers. The accepted ranges are 1–10,000 files and 1–1,048,576 GiB. Albums require at least two files. These are configuration bounds. Actual transfers also depend on free space, the file system, the browser and the network. Keep the tab open during uploads.
+
+## Privacy and access
+
+Use Catdrop only on a trusted network. Traffic uses unencrypted HTTP. Everyone who signs in can read, download, add and remove shared content. Do not expose the port to the internet. External links open only when selected.
+
+Restarting changes the sign-in code. A phone browser stays signed in for up to 90 days using a cookie. Signing out revokes its key. To revoke access for other devices, open the QR dialog on the host and select **Forget connected devices**.
+
+If a phone cannot connect, check that the host and phone share a subnet, that client isolation is off, and that your firewall permits the server on the trusted network. Catdrop does not change firewall or router settings. If the host's address changes, scan the new QR code. The host must stay awake with the server running.
+
+## Storage and recovery
+
+| Location | Contents |
 | --- | --- |
-| `Board/` | Карточки, описания и вложения, отправленные через браузер |
-| `Files/` | Файлы верхнего уровня, добавленные вручную |
-| `Trash/` | Убранные записи и вложения. Корзина не очищается автоматически |
-| `.trusted-devices.json` | Хеши ключей запомненных браузеров и сроки действия |
+| `Board/` | Cards, metadata and original attachments uploaded through the web app |
+| `Files/` | Files placed here manually. Only top-level files appear on the board. |
+| `Trash/` | Removed cards and attachments. Empty manually to reclaim disk space. |
+| `.trusted-devices.json` | Hashed browser keys and their expiry times |
+| `.runtime/` | Portable Node.js, if the launcher downloaded it |
 
-Перед обновлением остановите сервер и сделайте резервную копию папок с данными. Для восстановления карточки переместите её папку из `Trash/` обратно в `Board/` с тем же именем. Файл из папки `file-…` верните в `Files/`. Из папки `item-<id>-<номер>` верните вложение в `Board/<id>/`. Перезапустите сервер.
+Stop Catdrop before backing up, restoring or updating. Keep a backup of Board, Files and Trash. To restore a card, move its folder from Trash into Board under its original name. Return a loose file from a `file-…` folder to Files. For a single removed attachment, move the numbered binary from `item-<id>-<slot>` back into `Board/<id>/`. Restart the server.
 
-Папки с данными и список устройств исключены из Git. Не публикуйте архив работающей установки. Для передачи чистой версии используйте исходники репозитория.
+Local data is ignored by Git. To share the program, distribute a clean source archive instead of zipping a working installation.
 
-## Изменение проекта
+## Development
 
-В `server.cjs` находятся HTTP-сервер, выбор сети и обработка файлов. Файл `qr.cjs` формирует QR-код локально. Интерфейс лежит в `web/`. Фон можно заменить своим PNG в `web/art.png`. Для проверки запустите `node --test test.cjs`. Тесты используют временную папку и не обращаются к вашей доске.
+The server runs in `server.cjs`. QR codes are generated locally in `qr.cjs`. Edit the interface in `web/`, translations in `web/lang.js`, or replace `web/art.png` with your own wallpaper. Run `node --test test.cjs` with Node.js 22 or later. Tests use a temporary data folder.

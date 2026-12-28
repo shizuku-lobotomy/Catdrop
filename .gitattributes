@@ -7,3 +7,5 @@
 *.png binary
 *.ico binary
 .github/ export-ignore
+*.sh text eol=lf
+*.command text eol=lf
