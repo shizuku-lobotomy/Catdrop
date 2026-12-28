@@ -36,6 +36,18 @@ Automatic downloads support x64 and ARM64 on Windows, macOS and Linux systems co
 
 English is the default. Choose **English** or **Русский** from the language menu in the board footer or above the sign-in form. The selection is saved in that browser. Switching languages leaves your filenames, notes and other content intact.
 
+## Change the background
+
+The same wallpaper appears on every device connected to your board, including on the sign-in screen. Choose an image you are comfortable sharing with anyone who can reach the board.
+
+1. Open the Catdrop folder on the host computer. Save a backup of [`web/art.png`](web/art.png) **outside the project folder**.
+2. Choose a landscape image. A 16:9 image at 1920 × 1080 or 3840 × 2160 works well. The board covers the middle, and the edges may be cropped on smaller screens.
+3. If the image is a JPEG or WebP, use **Save as** or **Export** in an image editor and select **PNG**. Changing the filename extension alone does not convert an image.
+4. Save the new image as **`web/art.png`**, replacing the existing file. Use the exact lowercase name and check that it does not end in `.png.png`.
+5. Reload the page on each device. If the old image remains, use **Ctrl+Shift+R** on Windows or Linux, **Cmd+Shift+R** on Mac, or reopen the tab on your phone. No server restart is needed.
+
+To restore the default, copy your backup back to `web/art.png` and refresh the page. If you publish a fork, check your changes first so you do not commit a personal wallpaper.
+
 ## Share something
 
 - **Add a card.** Click **Add**, select files and optionally add a title, description and link. You can also drop files or paste a screenshot. The first photo or video is the cover. Use ↑ to change the order.
