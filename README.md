@@ -16,7 +16,7 @@ The same sample wallpaper appears on the desktop board and in the phone's downlo
 
 ## Quick start
 
-1. On GitHub, open **Releases → Latest** and download **Catdrop-v1.0.0.zip** under **Assets**. Extract the entire folder to a writable drive with enough free space for your uploads. For the latest source code, use **Code → Download ZIP**.
+1. On GitHub, open **Releases → Latest** and download **Catdrop-v1.0.1.zip** under **Assets**. Extract the entire folder to a writable drive with enough free space for your uploads. For the latest source code, use **Code → Download ZIP**.
 2. Start Catdrop using the instructions below. Keep the terminal open while sharing.
 3. If prompted, select the network adapter connected to your home router. Avoid VPN and guest networks. Catdrop automatically uses Ethernet when it finds a single suitable address on that interface.
 4. Open the address printed in the terminal. The host computer signs in automatically.
@@ -51,10 +51,11 @@ To restore the default, copy your backup back to `web/art.png` and refresh the p
 ## Share something
 
 - **Add a card.** Click **Add**, select files and optionally add a title, description and link. You can also drop files or paste a screenshot. The first photo or video is the cover. Use ↑ to change the order.
-- **Send a video from a phone.** Tap **Add → Choose a video**. Once the name and size appear, tap **Add to board** and keep the tab open. If the iPhone photo library returns no file, save the clip to Files first and select it through **Photos, videos and files**.
+- **Send a video from a phone.** Tap **Add → Photos, videos and files**. A long clip may take time to prepare. Wait for the file name and size, then tap **Add to board**. Keep the tab open during upload. If the photo library does not return a file, save the clip to Files and select it there.
+- **Video location tags.** For new MOV and MP4 uploads, Catdrop removes standard QuickTime location tags in your browser by default. Audio and video are not re-encoded. Uncheck **Remove location tags from MOV and MP4** before sending if you need the exact file selected in the browser. If the check fails, the whole card stays unsent. This option does not change existing uploads, photos or videos selected from the board. Other metadata and GPS tracks may remain.
 - **Edit a card.** Open a card and select the pencil next to the close button. Change the title or description and choose **Save**. Everyone on the board sees the update. File names, contents and links stay the same.
 - **Create an album.** Choose **Media → Create album**, then select at least two photos or videos. Choosing existing media makes independent copies and uses additional disk space.
-- **Preview and download.** Open a card, select an image and double-click or double-tap it for full screen. Swipe or use the arrow keys to browse. Choose **Download** for the original bytes. Video playback depends on browser codec support.
+- **Preview and download.** Open a card, select an image and double-click or double-tap it for full screen. Swipe or use the arrow keys to browse. Choose **Download** to get the file as stored on the board. Video playback depends on browser codec support.
 - **Remove items.** Open a card to move it to the host's local trash. In a group, you can remove one photo or video at a time. Changes affect all connected devices.
 
 ## Change upload limits
@@ -82,7 +83,7 @@ If a phone cannot connect, check that the host and phone share a subnet, that cl
 
 | Location | Contents |
 | --- | --- |
-| `Board/` | Cards, metadata and original attachments uploaded through the web app |
+| `Board/` | Cards, metadata and attachments uploaded through the web app |
 | `Files/` | Files placed here manually. Only top-level files appear on the board. |
 | `Trash/` | Removed cards and attachments. Empty manually to reclaim disk space. |
 | `.trusted-devices.json` | Hashed browser keys and their expiry times |

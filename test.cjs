@@ -206,9 +206,75 @@ test('Board, sessions, uploads and client gallery', async (t) => {
     querySelectorAll: () => [],
     createElement: node,
   }
-  const ctx = vm.createContext({ document, window: {}, setInterval() {}, clearTimeout, c, URL })
+  const ctx = vm.createContext({
+    document,
+    window: {},
+    setInterval() {},
+    clearTimeout,
+    c,
+    URL,
+    Blob,
+    TextDecoder,
+  })
   vm.runInContext((await req('/lang.js')).buf.toString(), ctx)
   vm.runInContext(js.trim().replace(/\ninit\(\)$/, ''), ctx)
+  await t.test(
+    'Movie location filtering preserves media bytes and unrelated metadata',
+    async () => {
+      const { withoutMovieLocation } = ctx
+      const num = (n) => {
+        const out = Buffer.alloc(4)
+        out.writeUInt32BE(n)
+        return out
+      }
+      const box = (name, ...items) => {
+        let buf = Buffer.concat(items.map((i) => (Buffer.isBuffer(i) ? i : Buffer.from(i))))
+        return Buffer.concat([
+          num(8 + buf.length),
+          Buffer.isBuffer(name) ? name : Buffer.from(name, 'latin1'),
+          buf,
+        ])
+      }
+      const geo = 'synthetic-location'
+      const tag = box(
+        'meta',
+        box(
+          'keys',
+          num(0),
+          num(2),
+          box('mdta', 'com.apple.quicktime.location.ISO6709'),
+          box('mdta', 'com.apple.quicktime.title'),
+        ),
+        box(
+          'ilst',
+          box(num(1), box('data', num(1), num(0), geo)),
+          box(num(2), box('data', num(1), num(0), 'Keep this title')),
+        ),
+      )
+
+      const ft = box('ftyp', 'qt  ', num(0), 'qt  '),
+        payload = box('mdat', Buffer.alloc(5000, 135))
+      const xyz = box('©xyz', geo),
+        loci = box('loci', geo)
+      const tags = box(
+        'moov',
+        box('udta', xyz, loci, box('meta', num(0), tag.subarray(8))),
+        box('trak', tag),
+        tag,
+      )
+      const before = Buffer.concat([ft, tags, payload])
+      const after = Buffer.from(
+        await (await withoutMovieLocation(new Blob([before]))).arrayBuffer(),
+      )
+      assert.equal(before.length, after.length)
+      assert.deepEqual(after.subarray(-payload.length), payload)
+      assert(!after.includes(geo))
+      assert.equal(after.toString().split('Keep this title').length - 1, 3)
+      const raw = new Blob([ft, box('moov', box('udta', box('©nam', 'ABC'))), payload])
+      assert.equal(await withoutMovieLocation(raw), raw)
+      await assert.rejects(withoutMovieLocation(new Blob([ft, Buffer.from('bad moov')])))
+    },
+  )
   vm.runInContext('show(c,0)', ctx)
   assert.equal(ids.count.textContent, '1 / 3')
   ids.media.touchstart({ touches: [{ clientX: 240, clientY: 100 }] })

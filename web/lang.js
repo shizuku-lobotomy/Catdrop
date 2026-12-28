@@ -1,9 +1,12 @@
 'use strict'
 const translations = {
-  'Choose a video': 'Выбрать видео',
+  'Remove location tags from MOV and MP4': 'Убрать геометки MOV и MP4',
+  'Checking location tags…': 'Проверяем геометки…',
+  'Could not check location tags. Nothing was sent. Try selecting the video from Files.':
+    'Не удалось проверить геометки. Файлы не отправлены. Попробуй выбрать ролик через «Файлы».',
   'Waiting for the selected file…': 'Ждём выбранный файл…',
-  'No file received. On iPhone, save the video to Files, then select it with Browse.':
-    'Файл не получен. На iPhone сохрани ролик в «Файлы» и выбери его через «Обзор».',
+  'Preparing a video can take a while. Wait for the file name and size.':
+    'Подготовка видео может занять время. Дождись имени файла и его размера.',
   'The video is empty. Save it to Files and select it again.':
     'Видео пустое. Сохрани ролик в «Файлы» и выбери его заново.',
   'Video ready. Select Add to board to upload.':

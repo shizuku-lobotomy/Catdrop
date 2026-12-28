@@ -1559,12 +1559,20 @@ footer .language {
   }
 }
 
-.videoPick {
-  padding: 10px 12px;
-  border: 1px solid #fff3;
-  background: #ffffff0b;
-  gap: 8px;
-  min-height: 44px;
+#locationOption {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 36px;
+  font-size: 14px;
+}
+#hideLocation {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  accent-color: #eee;
+  flex: none;
 }
 #pickStatus:empty {
   display: none;

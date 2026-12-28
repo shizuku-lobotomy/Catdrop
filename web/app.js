@@ -595,7 +595,125 @@ $('add').onclick = () => {
 $('first').onclick = () => $('files').click()
 let blobs = []
 const isVideoFile = (a) => a.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(a.name)
+// Read container headers and metadata only. Never decode or rebuild the media streams.
+const hasMovieTags = (file) =>
+  !file.source &&
+  (/\.(mov|mp4|m4v)$/i.test(file.name) || /^(video\/(mp4|quicktime|x-m4v))$/i.test(file.type))
+async function withoutMovieLocation(file) {
+  const ranges = []
+  let budget = 8192,
+    foundMovie = false,
+    scrubBytes = 0
+  function valid(ok) {
+    if (!ok) throw new Error('Invalid or unsupported movie metadata')
+  }
+  async function read(start, length) {
+    const bytes = await file.slice(start, start + length).arrayBuffer()
+    valid(bytes.byteLength === length)
+    return new DataView(bytes)
+  }
+  const four = (view, offset) => String.fromCharCode(...new Uint8Array(view.buffer, offset, 4))
+  async function boxes(start, end) {
+    const list = []
+    while (start < end) {
+      valid(--budget >= 0)
+      const left = end - start
+      if (left === 4 && (await read(start, 4)).getUint32(0) === 0) break
+      valid(left >= 8)
+      const view = await read(start, Math.min(16, left))
+      let size = view.getUint32(0),
+        header = 8
+      if (size === 1) {
+        valid(left >= 16)
+        size = view.getUint32(8) * 4294967296 + view.getUint32(12)
+        header = 16
+      } else if (size === 0) size = left
+      valid(Number.isSafeInteger(size) && size >= header && size <= left)
+      list.push({
+        start,
+        data: start + header,
+        end: start + size,
+        type: four(view, 4),
+        index: view.getUint32(4),
+      })
+      start += size
+    }
+    return list
+  }
+  function redact(box) {
+    scrubBytes += box.end - box.start
+    valid(scrubBytes <= 4 * 1024 * 1024)
+    ranges.push(box)
+  }
+  async function metadata(parent) {
+    let start = parent.data
+    if (start === parent.end) return
+    valid(parent.end - start >= 4)
+    // ISO meta has version/flags; QuickTime meta starts directly with child boxes.
+    if ((await read(start, 4)).getUint32(0) === 0) start += 4
+    const children = await boxes(start, parent.end)
+    const locationKeys = new Set()
+    for (const keys of children.filter((b) => b.type === 'keys')) {
+      const size = keys.end - keys.data
+      valid(size >= 8 && size <= 2 * 1024 * 1024)
+      const view = await read(keys.data, size)
+      const count = view.getUint32(4)
+      let pos = 8
+      for (let index = 1; index <= count; index++) {
+        valid(pos + 8 <= size)
+        const n = view.getUint32(pos)
+        valid(n >= 8 && pos + n <= size)
+        const key = new TextDecoder()
+          .decode(new Uint8Array(view.buffer, pos + 8, n - 8))
+          .replace(/\0+$/, '')
+        if (
+          /^(?:com\.apple\.quicktime\.)?location(?:[._-]|$)/i.test(key) ||
+          /(?:^|\.)gps(?:coordinates|latitude|longitude|altitude|\.|$)/i.test(key)
+        )
+          locationKeys.add(index)
+        pos += n
+      }
+    }
+    for (const list of children.filter((b) => b.type === 'ilst')) {
+      for (const item of await boxes(list.data, list.end)) {
+        if (locationKeys.has(item.index) || isLocation(item)) redact(item)
+      }
+    }
+  }
+  const isLocation = (b) => ['©xyz', 'loci', 'gps ', 'GPS '].includes(b.type)
+  async function scan(start, end, depth) {
+    valid(depth < 8)
+    for (const box of await boxes(start, end)) {
+      if (box.type === 'moov') foundMovie = true
+      if (isLocation(box)) redact(box)
+      else if (box.type === 'meta') await metadata(box)
+      else if (['moov', 'trak', 'udta', 'mdia'].includes(box.type))
+        await scan(box.data, box.end, depth + 1)
+      else if (box.type === 'cmov') valid(false)
+    }
+  }
+  await scan(0, file.size, 0)
+  valid(foundMovie)
+  if (!ranges.length) return file
+  // Equal-length padding keeps offsets and sample tables valid, even with moov before mdat.
+  const parts = []
+  let pos = 0
+  for (const box of ranges.sort((a, b) => a.start - b.start)) {
+    valid(box.start >= pos)
+    const padding = new Uint8Array(box.end - box.start)
+    new DataView(padding.buffer).setUint32(0, padding.length)
+    padding.set([102, 114, 101, 101], 4)
+    parts.push(file.slice(pos, box.start), padding)
+    pos = box.end
+  }
+  parts.push(file.slice(pos))
+  const result = new Blob(parts, { type: file.type })
+  valid(result.size === file.size)
+  return result
+}
+
 function picked() {
+  $('locationOption').hidden = !selected.some(hasMovieTags)
   $('pickStatus').textContent = ''
   blobs.forEach((s) => URL.revokeObjectURL(s))
   blobs = []
@@ -675,12 +793,8 @@ function receiveFiles(input) {
     requestAnimationFrame(() => $('submit').scrollIntoView({ block: 'nearest' }))
   }
 }
-function missingFile() {
-  finishPicking(
-    t('No file received. On iPhone, save the video to Files, then select it with Browse.'),
-  )
-}
-for (const input of [$('files'), $('videoFile')]) {
+{
+  const input = $('files')
   input.addEventListener('click', () => {
     finishPicking(t('Waiting for the selected file…'))
     input.value = ''
@@ -690,14 +804,17 @@ for (const input of [$('files'), $('videoFile')]) {
     pickerHint = setTimeout(() => {
       clearInterval(pickerTimer)
       receiveFiles(input)
-      if (waitingFor === input) missingFile()
+      if (waitingFor === input)
+        $('pickStatus').textContent = t(
+          'Preparing a video can take a while. Wait for the file name and size.',
+        )
     }, 15000)
   })
   input.addEventListener('input', () => receiveFiles(input))
   input.addEventListener('change', () => receiveFiles(input))
   input.addEventListener('cancel', () => {
     receiveFiles(input)
-    if (waitingFor === input) missingFile()
+    if (waitingFor === input) finishPicking()
   })
 }
 $('editor').addEventListener('close', () => finishPicking())
@@ -730,7 +847,7 @@ document.onpaste = (e) => {
 $('editor').oncancel = (e) => {
   if (busy) e.preventDefault()
 }
-$('post').onsubmit = (e) => {
+$('post').onsubmit = async (e) => {
   e.preventDefault()
   if (busy) return
   if (album && (selected.length < 2 || selected.some((a) => !media(a) && !isVideoFile(a)))) {
@@ -748,10 +865,8 @@ $('post').onsubmit = (e) => {
     link: $('link').value.trim(),
     files: selected.map((a) => (a.source ? { source: a.source } : { name: a.name, size: a.size })),
   }
-  let head = new Blob([JSON.stringify(m)]),
-    body = new Blob([head, ...selected.filter((a) => !a.source)], {
-      type: 'application/octet-stream',
-    })
+  const head = new Blob([JSON.stringify(m)])
+  let body
   if (!m.title && !m.desc && !m.link && !selected.length) {
     $('problem').textContent = t('Add text, a link or files')
     return
@@ -773,6 +888,25 @@ $('post').onsubmit = (e) => {
       .querySelectorAll('input,button,textarea')
       .forEach((x) => (x.disabled = v))
   disable(true)
+  try {
+    const parts = [head]
+    for (const file of selected.filter((item) => !item.source)) {
+      if ($('hideLocation').checked && hasMovieTags(file)) {
+        $('submit').textContent = t('Checking location tags…')
+        parts.push(await withoutMovieLocation(file))
+      } else parts.push(file)
+    }
+    body = new Blob(parts, { type: 'application/octet-stream' })
+    $('submit').textContent = t('Uploading · ') + '0%'
+  } catch {
+    busy = false
+    disable(false)
+    $('submit').textContent = album ? t('Create album') : t('Add to board')
+    $('problem').textContent = t(
+      'Could not check location tags. Nothing was sent. Try selecting the video from Files.',
+    )
+    return
+  }
   xhr.open('POST', '/add')
   xhr.setRequestHeader('X-Board', '1')
   xhr.setRequestHeader('X-Meta-Length', String(head.size))
@@ -806,6 +940,7 @@ $('post').onsubmit = (e) => {
   } catch {
     busy = false
     disable(false)
+    $('submit').textContent = album ? t('Create album') : t('Add to board')
     $('problem').textContent = t(
       'The browser could not read this file. Select it from Files and try again.',
     )
